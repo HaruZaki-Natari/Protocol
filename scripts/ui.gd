@@ -199,6 +199,9 @@ func _draw_bars(ctrl: Control) -> void:
 	if stamina < 0.999:
 		ctrl.draw_rect(Rect2(cx - 150.0, y + 22.0, 300.0, 8.0), Color(0, 0, 0, 0.5))
 		ctrl.draw_rect(Rect2(cx - 150.0, y + 22.0, 300.0 * stamina, 8.0), Color(0.3, 0.75, 1.0))
+	var hint: String = _player.prompt_text()
+	if hint != "":
+		ctrl.draw_string(_font, Vector2(cx - 150.0, y - 36.0), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
 
 
 func _draw_map(ctrl: Control) -> void:
@@ -210,11 +213,43 @@ func _draw_map(ctrl: Control) -> void:
 	var sc := minf(ctrl.size.x / ws.x, ctrl.size.y / ws.y)
 	var off := (ctrl.size - ws * sc) * 0.5
 	ctrl.draw_rect(Rect2(off, ws * sc), Color(0.2, 0.22, 0.25))
+	# Parks first, so buildings draw over them if they ever overlap.
+	for park in world.get_parks():
+		ctrl.draw_rect(Rect2(off + (park.position + ws * 0.5) * sc, park.size * sc), Color(0.3, 0.55, 0.3))
+	var zone_colors := [
+		Color(0.9, 0.93, 0.98),   # downtown
+		Color(0.66, 0.72, 0.8),   # midtown
+		Color(0.8, 0.72, 0.58),   # residential
+		Color(0.42, 0.43, 0.46),  # industrial
+	]
 	for b in world.get_footprints():
 		var r: Rect2 = b["rect"]
+		var zone: int = b["zone"]
 		var h: float = b["h"]
-		var col := Color(0.5, 0.52, 0.56).lerp(Color(0.92, 0.92, 0.96), clampf(h / 120.0, 0.0, 1.0))
+		var col: Color = zone_colors[zone].lerp(Color.WHITE, clampf(h / 160.0, 0.0, 0.5))
 		ctrl.draw_rect(Rect2(off + (r.position + ws * 0.5) * sc, r.size * sc), col)
+	# Landmark tower.
+	var lm: Vector3 = world.get_landmark()
+	var lpos := off + (Vector2(lm.x, lm.z) + ws * 0.5) * sc
+	ctrl.draw_circle(lpos, 5.0, Color(1.0, 0.25, 0.25))
+	ctrl.draw_string(_font, lpos + Vector2(8.0, -6.0), "Landmark", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+	# Circuit checkpoints, in order. The next one is highlighted.
+	var cps: Array[Vector3] = world.get_checkpoints()
+	var next: int = world.get_next_checkpoint()
+	for i in cps.size():
+		var cp := off + (Vector2(cps[i].x, cps[i].z) + ws * 0.5) * sc
+		var c := Color(1.0, 0.85, 0.2) if i == next else Color(0.2, 0.9, 1.0)
+		ctrl.draw_arc(cp, 7.0, 0.0, TAU, 16, c, 2.0)
+		ctrl.draw_string(_font, cp + Vector2(9.0, 4.0), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, c)
+	# Cars, coloured by model.
+	for car in world.get_cars():
+		var cpos := off + (Vector2(car.global_position.x, car.global_position.z) + ws * 0.5) * sc
+		ctrl.draw_circle(cpos, 3.0, car.kind_color())
+	# Legend.
+	var y := 24.0
+	for line in ["Yellow dot: you   Red: landmark", "Numbered rings: street circuit", "Dots: cars   Green: parks"]:
+		ctrl.draw_string(_font, Vector2(12.0, y), line, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color.WHITE)
+		y += 18.0
 	if _player:
 		var p: Vector3 = _player.global_position
 		var pos := off + (Vector2(p.x, p.z) + ws * 0.5) * sc

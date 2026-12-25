@@ -9,6 +9,8 @@ extends CharacterBody3D
 ##   X            mantle / vault onto a ledge in front (hold in the air to keep trying)
 ##   Y            re-centre the camera
 ##   RB           slide (sprinting)
+##   X (near a car)  enter the car. X in a car = get out. Driving: stick steer and
+##                   throttle/reverse, RT full throttle, A handbrake.
 ## Keyboard: WASD move, mouse look, Space A, E X, R Y, C RB, Shift RT.
 
 const JOG_SPEED := 6.0
@@ -64,6 +66,7 @@ var _step_dist := 0.0
 var _step_left := true
 var _shake := 0.0
 var _fov_base := 75.0
+var _car = null   # the car being driven, or null on foot
 
 
 func _ready() -> void:
@@ -136,6 +139,24 @@ func _read_input() -> Vector2:
 func _physics_process(delta: float) -> void:
 	if _fx == null:
 		_fx = get_tree().get_first_node_in_group("effects")
+
+	# X is the context button: exit a car, or enter a car when one is close.
+	if _car != null and not is_instance_valid(_car):
+		_car = null
+		collision_layer = 1
+		rig.visible = true
+	if _car != null:
+		if Input.is_action_just_pressed("btn_x"):
+			_exit_car()
+			return
+		var c = _car
+		global_position = c.global_position + Vector3(0.0, -0.5, 0.0)
+		velocity = Vector3.ZERO
+		_yaw = lerp_angle(_yaw, c.rotation.y, minf(1.0, delta * 3.0))
+		camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
+		return
+	if not _busy and Input.is_action_just_pressed("btn_x") and _try_enter():
+		return
 
 	if Input.is_action_just_pressed("btn_y"):
 		_recentring = true
@@ -380,3 +401,48 @@ func _face(dir: Vector3, delta: float) -> void:
 	if dir.length() > 0.5:
 		var target := atan2(-dir.x, -dir.z)
 		rig.rotation.y = lerp_angle(rig.rotation.y, target, minf(1.0, delta * 12.0))
+
+
+func _nearest_car(max_dist: float):
+	var best = null
+	var best_d := max_dist
+	for c in get_tree().get_nodes_in_group("car"):
+		var d: float = global_position.distance_to(c.global_position)
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
+func _try_enter() -> bool:
+	var c = _nearest_car(4.0)
+	if c == null:
+		return false
+	_car = c
+	c.set_driven(true)
+	velocity = Vector3.ZERO
+	_charging = false
+	collision_layer = 0
+	rig.visible = false
+	return true
+
+
+func _exit_car() -> void:
+	var c = _car
+	_car = null
+	c.set_driven(false)
+	global_position = c.global_position + c.global_basis.x * 1.6 + Vector3(0.0, -0.5, 0.0)
+	velocity = Vector3.ZERO
+	_was_on_floor = false
+	collision_layer = 1
+	rig.visible = true
+
+
+## Short hint for the HUD: what X does right now.
+func prompt_text() -> String:
+	if _car != null:
+		return "X: Get out   %d km/h" % int(_car.speed_kmh())
+	var c = _nearest_car(4.0)
+	if c != null:
+		return "X: Drive " + c.kind_name()
+	return ""
