@@ -1,0 +1,225 @@
+extends CanvasLayer
+
+## Menus, settings, map and HUD bars.
+## MENU (bottom centre, left button, Esc): settings for render distance, graphics quality,
+##   shadows and touch sensitivity, plus Resume and Quit.
+## MAP (bottom centre, right button, M): the city seen from above.
+## HUD: jump charge bar (while holding A on the ground) and stamina bar (when it is not full).
+
+var _bars: Control
+var _menu_ov: Control
+var _settings_ov: Control
+var _map_ov: Control
+var _map_view: Control
+var _distance_slider: HSlider
+var _distance_label: Label
+var _quality: OptionButton
+var _shadows: CheckBox
+var _sens_slider: HSlider
+var _open := ""
+var _player = null
+var _font: Font
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	layer = 20
+	_font = ThemeDB.fallback_font
+
+	_bars = Control.new()
+	_bars.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bars)
+	_bars.draw.connect(_draw_bars.bind(_bars))
+
+	_menu_ov = _overlay()
+	_add_title(_menu_ov, "PROTOCOL")
+	_add_button(_menu_ov, "Resume", _close)
+	_add_button(_menu_ov, "Settings", _show.bind("settings"))
+	_add_button(_menu_ov, "Quit", get_tree().quit)
+
+	_settings_ov = _overlay()
+	_add_title(_settings_ov, "Settings")
+	_distance_slider = _slider_row(_settings_ov, "Render distance", 150.0, 1500.0, 50.0)
+	_distance_label = _distance_slider.get_meta("value_label")
+	_distance_slider.value_changed.connect(_on_distance)
+	var q_row := _row(_settings_ov, "Graphics")
+	_quality = OptionButton.new()
+	for quality_name in Settings.QUALITY_NAMES:
+		_quality.add_item(quality_name)
+	_quality.item_selected.connect(func(i: int) -> void: Settings.set_quality(i))
+	q_row.add_child(_quality)
+	var s_row := _row(_settings_ov, "Shadows")
+	_shadows = CheckBox.new()
+	_shadows.toggled.connect(func(on: bool) -> void: Settings.set_shadows(on))
+	s_row.add_child(_shadows)
+	_sens_slider = _slider_row(_settings_ov, "Touch look", 0.5, 2.0, 0.1)
+	_sens_slider.value_changed.connect(func(v: float) -> void: Settings.set_touch_sensitivity(v))
+	_add_button(_settings_ov, "Back", _show.bind("menu"))
+
+	_map_ov = _overlay()
+	_add_title(_map_ov, "MAP")
+	_map_view = Control.new()
+	_map_view.custom_minimum_size = Vector2(760, 500)
+	_map_view.draw.connect(_draw_map.bind(_map_view))
+	_map_ov.get_meta("box").add_child(_map_view)
+	_add_button(_map_ov, "Close", _close)
+
+
+func _process(_delta: float) -> void:
+	if _player == null:
+		_player = get_tree().get_first_node_in_group("player")
+
+	if Input.is_action_just_pressed("open_menu"):
+		if _open == "":
+			_show("menu")
+		else:
+			_close()
+	elif Input.is_action_just_pressed("open_map"):
+		if _open == "map":
+			_close()
+		elif _open == "":
+			_show("map")
+
+	_bars.queue_redraw()
+	if _open == "map":
+		_map_view.queue_redraw()
+
+
+func _show(which: String) -> void:
+	_open = which
+	get_tree().paused = true
+	_menu_ov.visible = which == "menu"
+	_settings_ov.visible = which == "settings"
+	_map_ov.visible = which == "map"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().call_group("touch_controls", "set_active", false)
+	if which == "settings":
+		_sync_settings()
+
+
+func _close() -> void:
+	_open = ""
+	get_tree().paused = false
+	_menu_ov.visible = false
+	_settings_ov.visible = false
+	_map_ov.visible = false
+	get_tree().call_group("touch_controls", "set_active", true)
+
+
+func _sync_settings() -> void:
+	_distance_slider.set_value_no_signal(Settings.render_distance)
+	_distance_label.text = "%d m" % int(Settings.render_distance)
+	_quality.select(Settings.quality)
+	_shadows.set_pressed_no_signal(Settings.shadows)
+	_sens_slider.set_value_no_signal(Settings.touch_sensitivity)
+
+
+func _on_distance(v: float) -> void:
+	_distance_label.text = "%d m" % int(v)
+	Settings.set_render_distance(v)
+
+
+func _overlay() -> Control:
+	var ov := Control.new()
+	ov.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ov.visible = false
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ov.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ov.add_child(center)
+	var panel := PanelContainer.new()
+	center.add_child(panel)
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(440, 0)
+	box.add_theme_constant_override("separation", 12)
+	panel.add_child(box)
+	ov.set_meta("box", box)
+	add_child(ov)
+	return ov
+
+
+func _add_title(ov: Control, text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 28)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ov.get_meta("box").add_child(label)
+
+
+func _add_button(ov: Control, text: String, action: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(0, 48)
+	b.pressed.connect(action)
+	ov.get_meta("box").add_child(b)
+
+
+func _row(ov: Control, text: String) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = text
+	label.custom_minimum_size = Vector2(160, 0)
+	row.add_child(label)
+	ov.get_meta("box").add_child(row)
+	return row
+
+
+func _slider_row(ov: Control, text: String, lo: float, hi: float, step: float) -> HSlider:
+	var row := _row(ov, text)
+	var slider := HSlider.new()
+	slider.min_value = lo
+	slider.max_value = hi
+	slider.step = step
+	slider.custom_minimum_size = Vector2(180, 0)
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(slider)
+	var value_label := Label.new()
+	value_label.custom_minimum_size = Vector2(80, 0)
+	row.add_child(value_label)
+	slider.set_meta("value_label", value_label)
+	return slider
+
+
+func _draw_bars(ctrl: Control) -> void:
+	if _player == null:
+		return
+	var cx := ctrl.size.x * 0.5
+	var y := ctrl.size.y - 138.0
+	var charge: float = _player.charge_ratio()
+	if charge > 0.0:
+		ctrl.draw_rect(Rect2(cx - 150.0, y, 300.0, 14.0), Color(0, 0, 0, 0.5))
+		var col := Color(1.0, 0.85, 0.2) if charge >= 1.0 else Color(0.36, 0.85, 0.3)
+		ctrl.draw_rect(Rect2(cx - 150.0, y, 300.0 * charge, 14.0), col)
+		ctrl.draw_string(_font, Vector2(cx - 150.0, y - 6.0), "JUMP", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+	var stamina: float = _player.stamina_ratio()
+	if stamina < 0.999:
+		ctrl.draw_rect(Rect2(cx - 150.0, y + 22.0, 300.0, 8.0), Color(0, 0, 0, 0.5))
+		ctrl.draw_rect(Rect2(cx - 150.0, y + 22.0, 300.0 * stamina, 8.0), Color(0.3, 0.75, 1.0))
+
+
+func _draw_map(ctrl: Control) -> void:
+	ctrl.draw_rect(Rect2(Vector2.ZERO, ctrl.size), Color(0.07, 0.09, 0.11))
+	var world := get_tree().get_first_node_in_group("world")
+	if world == null:
+		return
+	var ws: Vector2 = world.get_world_size()
+	var sc := minf(ctrl.size.x / ws.x, ctrl.size.y / ws.y)
+	var off := (ctrl.size - ws * sc) * 0.5
+	ctrl.draw_rect(Rect2(off, ws * sc), Color(0.2, 0.22, 0.25))
+	for b in world.get_footprints():
+		var r: Rect2 = b["rect"]
+		var h: float = b["h"]
+		var col := Color(0.5, 0.52, 0.56).lerp(Color(0.92, 0.92, 0.96), clampf(h / 120.0, 0.0, 1.0))
+		ctrl.draw_rect(Rect2(off + (r.position + ws * 0.5) * sc, r.size * sc), col)
+	if _player:
+		var p: Vector3 = _player.global_position
+		var pos := off + (Vector2(p.x, p.z) + ws * 0.5) * sc
+		var yellow := Color(1.0, 0.85, 0.2)
+		ctrl.draw_circle(pos, 6.0, yellow)
+		var yaw: float = _player.rig.rotation.y
+		var dir := Vector2(-sin(yaw), -cos(yaw))
+		ctrl.draw_line(pos, pos + dir * 16.0, yellow, 3.0)

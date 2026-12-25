@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Protocol"
 config/description="Protocol - third-person base project"
-config/version="0.3"
+config/version="0.4"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 
@@ -16,6 +16,12 @@ config/features=PackedStringArray("4.3", "Mobile")
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/handheld/orientation=0
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[autoload]
+
+Settings="*res://scripts/settings.gd"
 
 [input]
 

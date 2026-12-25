@@ -1,18 +1,18 @@
 class_name InputSetup
 extends RefCounted
 
-## Registers Xbox 360 style actions. Touch buttons and keyboard both trigger these.
-## A = jump, B = dash, X = mantle/vault, Y = re-centre camera, RB = slide,
-## LT = walk slowly, RT = sprint.
+## Registers the actions used by the player. Touch buttons and keyboard both trigger these.
+## A = charge jump / glide / wall jump, X = mantle, Y = re-centre camera, RB = slide,
+## RT = sprint (hold; sprint into a wall to climb), open_menu / open_map = bottom buttons.
 
 static func ensure() -> void:
 	_add("btn_a", KEY_SPACE)
-	_add("btn_b", KEY_F)
 	_add("btn_x", KEY_E)
 	_add("btn_y", KEY_R)
 	_add("btn_rb", KEY_C)
-	_add("btn_lt", KEY_CTRL)
 	_add("btn_rt", KEY_SHIFT)
+	_add("open_menu", KEY_ESCAPE)
+	_add("open_map", KEY_M)
 
 
 static func _add(action: String, keycode: int) -> void:

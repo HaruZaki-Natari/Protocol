@@ -2,6 +2,7 @@ extends Node3D
 
 ## Procedural city: 3000 x 4000 units of city blocks, streets, buildings with
 ## balconies (ledges) and parked cars. Generated from one seed, so every run matches.
+## Blocks beyond the render distance are hidden to keep the frame rate up.
 
 const WORLD_SIZE := Vector2(3000.0, 4000.0)
 const BLOCK := 110.0
@@ -10,6 +11,8 @@ const PITCH := 134.0          # BLOCK + STREET
 const COLS := 22
 const ROWS := 29
 const WORLD_SEED := 55555
+const CULL_MARGIN := 80.0
+const CULL_INTERVAL := 0.3
 
 var _rng := RandomNumberGenerator.new()
 var _facade_mats: Array[StandardMaterial3D] = []
@@ -21,12 +24,21 @@ var _car_colors: Array[Color] = [
 	Color(0.95, 0.75, 0.2), Color(0.2, 0.2, 0.22)]
 var _start_x := 0.0
 var _start_z := 0.0
+var _container: Node3D
+var _footprints: Array = []
+var _blocks: Array[Node3D] = []
+var _block_centers: Array[Vector2] = []
+var _player: Node3D = null
+var _world_env: WorldEnvironment
+var _cull_timer := 0.0
 
 
 func _ready() -> void:
+	add_to_group("world")
 	_rng.seed = WORLD_SEED
 	_start_x = -(COLS * PITCH - STREET) * 0.5
 	_start_z = -(ROWS * PITCH - STREET) * 0.5
+	_player = get_parent().get_node_or_null("Player") as Node3D
 	_make_materials()
 	_setup_environment()
 	_build_ground()
@@ -35,11 +47,44 @@ func _ready() -> void:
 			_build_block(gx, gz)
 
 	# Spawn on the street crossing near the centre of the city.
-	var player := get_parent().get_node_or_null("Player") as Node3D
-	if player:
+	if _player:
 		var spawn_x := _start_x + 11.0 * PITCH - STREET * 0.5
 		var spawn_z := _start_z + 14.0 * PITCH - STREET * 0.5
-		player.position = Vector3(spawn_x, 0.5, spawn_z)
+		_player.position = Vector3(spawn_x, 0.5, spawn_z)
+	apply_settings()
+
+
+func _process(delta: float) -> void:
+	_cull_timer -= delta
+	if _cull_timer > 0.0 or _player == null:
+		return
+	_cull_timer = CULL_INTERVAL
+	var p := Vector2(_player.global_position.x, _player.global_position.z)
+	var limit := Settings.render_distance + CULL_MARGIN
+	for i in _blocks.size():
+		_blocks[i].visible = _block_centers[i].distance_to(p) <= limit
+
+
+func get_world_size() -> Vector2:
+	return WORLD_SIZE
+
+
+func get_footprints() -> Array:
+	return _footprints
+
+
+## Called by the Settings autoload whenever a graphics option changes.
+func apply_settings() -> void:
+	var rd := Settings.render_distance
+	var cam := get_parent().get_node_or_null("Player/CameraPivot/SpringArm/Camera") as Camera3D
+	if cam:
+		cam.far = rd + 60.0
+	if _world_env and _world_env.environment:
+		_world_env.environment.fog_density = 2.2 / rd
+	var sun := get_parent().get_node_or_null("Sun") as DirectionalLight3D
+	if sun:
+		sun.shadow_enabled = Settings.shadows
+	_cull_timer = 0.0
 
 
 func _make_materials() -> void:
@@ -106,11 +151,10 @@ func _setup_environment() -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.7, 0.76, 0.84)
-	env.fog_density = 0.0009
 
-	var world_env := WorldEnvironment.new()
-	world_env.environment = env
-	add_child(world_env)
+	_world_env = WorldEnvironment.new()
+	_world_env.environment = env
+	add_child(_world_env)
 
 
 func _build_ground() -> void:
@@ -154,6 +198,12 @@ func _build_block(gx: int, gz: int) -> void:
 	if _rng.randf() < 0.12:
 		return
 
+	# Everything in this block goes under one container so it can be hidden as a unit.
+	_container = Node3D.new()
+	add_child(_container)
+	_blocks.append(_container)
+	_block_centers.append(Vector2(bx + BLOCK * 0.5, bz + BLOCK * 0.5))
+
 	var w := BLOCK * _rng.randf_range(0.7, 0.92)
 	var d := BLOCK * _rng.randf_range(0.7, 0.92)
 	var roll := _rng.randf()
@@ -180,7 +230,7 @@ func _build_block(gx: int, gz: int) -> void:
 func _build_building(center: Vector3, size: Vector3) -> void:
 	var body := StaticBody3D.new()
 	body.position = center
-	add_child(body)
+	_container.add_child(body)
 
 	var half := size * 0.5
 	var mesh := BoxMesh.new()
@@ -191,6 +241,11 @@ func _build_building(center: Vector3, size: Vector3) -> void:
 	mi.position = Vector3(0.0, half.y, 0.0)
 	body.add_child(mi)
 	_add_box_collision(body, size, Vector3(0.0, half.y, 0.0))
+
+	_footprints.append({
+		"rect": Rect2(center.x - half.x, center.z - half.z, size.x, size.z),
+		"h": size.y,
+	})
 
 	# Balconies on taller buildings give something to climb.
 	if size.y > 14.0:
@@ -233,7 +288,7 @@ func _build_car(center: Vector3) -> void:
 	var size := Vector3(1.9, 1.4, 4.2)
 	var body := StaticBody3D.new()
 	body.position = center
-	add_child(body)
+	_container.add_child(body)
 
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = _car_colors[_rng.randi() % _car_colors.size()]

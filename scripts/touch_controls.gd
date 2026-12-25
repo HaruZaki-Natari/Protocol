@@ -1,9 +1,9 @@
 extends Control
 
-## Xbox 360 style on-screen controls for phones and tablets.
-## Left stick moves the character. Buttons are hold-aware: touch down = button down,
-## lift = button up. Layout follows the controller: Y top, X left, B right, A bottom,
-## with LT/RT across the top and RB above the face buttons.
+## On-screen controls for phones and tablets, laid out like an Xbox 360 pad.
+## Left stick moves (small push walks, full push jogs). Face buttons: Y top, X left,
+## A bottom, RB right. RT top-right. Bottom centre: MENU (left) and MAP (right).
+## Buttons are hold-aware: touch down = press, lift = release.
 
 const BTN_RADIUS := 42.0
 const BTN_OFFSET := 92.0
@@ -12,31 +12,45 @@ const KNOB_RADIUS := 44.0
 
 const BUTTON_COLORS := {
 	"btn_a": Color(0.36, 0.75, 0.2),
-	"btn_b": Color(0.85, 0.15, 0.15),
 	"btn_x": Color(0.15, 0.45, 0.9),
 	"btn_y": Color(0.95, 0.8, 0.1),
 	"btn_rb": Color(0.3, 0.3, 0.33),
 }
-const BUTTON_LABELS := {
-	"btn_a": "A", "btn_b": "B", "btn_x": "X", "btn_y": "Y", "btn_rb": "RB",
-}
+const BUTTON_LABELS := {"btn_a": "A", "btn_x": "X", "btn_y": "Y", "btn_rb": "RB"}
+const PILL_LABELS := {"open_menu": "MENU", "open_map": "MAP", "btn_rt": "RT"}
 
 var stick := Vector2.ZERO
 
 var _owned := {}   # touch index -> "stick" or action name
 var _down := {}    # action name -> bool
 var _font: Font
+var _touch_capable := false
 
 
 func _ready() -> void:
 	add_to_group("touch_controls")
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	InputSetup.ensure()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_font = ThemeDB.fallback_font
-	visible = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
-	set_process_input(visible)
+	_touch_capable = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile")
+	set_active(_touch_capable)
 	resized.connect(queue_redraw)
+
+
+## Turned off while menus are open so their buttons receive the touches.
+func set_active(on: bool) -> void:
+	on = on and _touch_capable
+	if not on:
+		for index in _owned.keys():
+			var owned_by: String = _owned[index]
+			if owned_by != "stick":
+				_set_button(owned_by, false)
+		_owned.clear()
+		stick = Vector2.ZERO
+	visible = on
+	set_process_input(on)
 	queue_redraw()
 
 
@@ -50,15 +64,16 @@ func _face_buttons() -> Dictionary:
 	return {
 		"btn_y": Vector2(cx, cy - BTN_OFFSET),
 		"btn_x": Vector2(cx - BTN_OFFSET, cy),
-		"btn_b": Vector2(cx + BTN_OFFSET, cy),
+		"btn_rb": Vector2(cx + BTN_OFFSET, cy),
 		"btn_a": Vector2(cx, cy + BTN_OFFSET),
-		"btn_rb": Vector2(size.x - 110.0, size.y - 420.0),
 	}
 
 
 func _pills() -> Dictionary:
+	var cx := size.x * 0.5
 	return {
-		"btn_lt": Rect2(24.0, 84.0, 150.0, 56.0),
+		"open_menu": Rect2(cx - 124.0, size.y - 60.0, 116.0, 44.0),
+		"open_map": Rect2(cx + 8.0, size.y - 60.0, 116.0, 44.0),
 		"btn_rt": Rect2(size.x - 174.0, 84.0, 150.0, 56.0),
 	}
 
@@ -122,7 +137,6 @@ func _draw() -> void:
 	if not visible:
 		return
 
-	# Left stick.
 	var c := _stick_center()
 	draw_circle(c, STICK_RADIUS, Color(1, 1, 1, 0.12))
 	draw_arc(c, STICK_RADIUS, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
@@ -130,7 +144,6 @@ func _draw() -> void:
 	var knob_pos := c + Vector2(stick.x, -stick.y) * (STICK_RADIUS - KNOB_RADIUS)
 	draw_circle(knob_pos, KNOB_RADIUS, Color(1, 1, 1, knob_alpha))
 
-	# Face and shoulder buttons.
 	var faces := _face_buttons()
 	for btn in faces:
 		var pressed: bool = _down.get(btn, false)
@@ -141,15 +154,13 @@ func _draw() -> void:
 		draw_arc(faces[btn], BTN_RADIUS, 0.0, TAU, 40, Color(1, 1, 1, 0.6), 2.0)
 		_text_center(faces[btn], BUTTON_LABELS[btn], 30)
 
-	# Triggers.
 	var pills := _pills()
 	for btn in pills:
 		var pressed_pill: bool = _down.get(btn, false)
 		var rect: Rect2 = pills[btn]
 		draw_rect(rect, Color(0.2, 0.2, 0.24, 0.9 if pressed_pill else 0.6))
 		draw_rect(rect, Color(1, 1, 1, 0.5), false, 2.0)
-		var label := "LT" if btn == "btn_lt" else "RT"
-		_text_center(rect.get_center(), label, 24)
+		_text_center(rect.get_center(), PILL_LABELS[btn], 22)
 
 
 func _text_center(p: Vector2, text: String, font_size: int) -> void:

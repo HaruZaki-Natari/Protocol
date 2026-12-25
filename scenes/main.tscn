@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://scripts/character_rig.gd" id="3_rig"]
 [ext_resource type="Script" path="res://scripts/effects.gd" id="4_fx"]
 [ext_resource type="Script" path="res://scripts/touch_controls.gd" id="5_touch"]
+[ext_resource type="Script" path="res://scripts/ui.gd" id="6_ui"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -55,3 +56,6 @@ layer = 10
 
 [node name="Controls" type="Control" parent="TouchUI"]
 script = ExtResource("5_touch")
+
+[node name="UI" type="CanvasLayer" parent="."]
+script = ExtResource("6_ui")

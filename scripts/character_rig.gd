@@ -23,6 +23,11 @@ var knee_l: Node3D
 var knee_r: Node3D
 var foot_left: Node3D
 var foot_right: Node3D
+var hand_l: Node3D
+var hand_r: Node3D
+var toe_l: Node3D
+var toe_r: Node3D
+var _trails: Array = []
 
 var _phase := 0.0
 var _time := 0.0
@@ -69,6 +74,28 @@ func animate(delta: float, st: Dictionary) -> void:
 				_fall_pose(t)
 		"wall_jump":
 			_jump_pose(t)
+		"charge":
+			t["hip_l"] = 0.45
+			t["hip_r"] = 0.45
+			t["knee_l"] = -0.6
+			t["knee_r"] = -0.6
+			t["torso_x"] = -0.2
+			t["sh_l"] = 0.4
+			t["sh_r"] = 0.4
+			t["el_l"] = -1.0
+			t["el_r"] = -1.0
+			t["pelvis_y"] = 0.78
+		"glide":
+			# Arms spread like wings, body leaning into a dive.
+			t["torso_x"] = -0.45
+			t["sh_l"] = -0.25
+			t["sh_r"] = -0.25
+			t["shz_l"] = -1.3
+			t["shz_r"] = 1.3
+			t["el_l"] = 0.0
+			t["el_r"] = 0.0
+			t["hip_l"] = -0.15
+			t["hip_r"] = -0.15
 		"wall_run":
 			_phase += delta * 9.0
 			_locomotion(t, 1.0)
@@ -113,6 +140,7 @@ func animate(delta: float, st: Dictionary) -> void:
 			t["pelvis_y"] = 0.7
 
 	_apply(delta, t)
+	_update_trails(mode == "glide")
 
 
 func _locomotion(t: Dictionary, move: float) -> void:
@@ -207,12 +235,15 @@ func _build() -> void:
 		_sphere(el, 0.055, Vector3.ZERO, JOINT_COLOR)
 		_capsule(el, 0.045, 0.28, Vector3(0.0, -0.14, 0.0), BODY_COLOR)
 		_box(el, Vector3(0.09, 0.12, 0.08), Vector3(0.0, -0.33, 0.0), JOINT_COLOR)
+		var hand := _pivot(el, Vector3(0.0, -0.37, 0.0))
 		if side < 0.0:
 			shoulder_l = sh
 			elbow_l = el
+			hand_l = hand
 		else:
 			shoulder_r = sh
 			elbow_r = el
+			hand_r = hand
 
 	for side in [-1.0, 1.0]:
 		var hp := _pivot(pelvis, Vector3(0.1 * side, -0.06, 0.0))
@@ -223,14 +254,19 @@ func _build() -> void:
 		_capsule(kn, 0.06, 0.42, Vector3(0.0, -0.21, 0.0), BODY_COLOR)
 		var ft := _pivot(kn, Vector3(0.0, -0.42, 0.0))
 		_box(ft, Vector3(0.13, 0.08, 0.28), Vector3(0.0, -0.01, -0.05), JOINT_COLOR)
+		var toe := _pivot(ft, Vector3(0.0, 0.0, -0.14))
 		if side < 0.0:
 			hip_l = hp
 			knee_l = kn
 			foot_left = ft
+			toe_l = toe
 		else:
 			hip_r = hp
 			knee_r = kn
 			foot_right = ft
+			toe_r = toe
+	for marker in [hand_l, hand_r, toe_l, toe_r]:
+		_trails.append([_make_trail(), marker])
 
 
 func _pivot(parent: Node3D, pos: Vector3) -> Node3D:
@@ -273,3 +309,34 @@ func _add_mesh(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color) -> void:
 	mi.material_override = _material(color)
 	mi.position = pos
 	parent.add_child(mi)
+
+
+func _make_trail() -> MeshInstance3D:
+	var mesh := RibbonTrailMesh.new()
+	mesh.size = 0.09
+	mesh.sections = 14
+	mesh.section_length = 0.06
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(0.4, 0.9, 1.0, 0.8)
+	mat.emission_enabled = true
+	mat.emission = Color(0.3, 0.9, 1.0)
+	mat.emission_energy_multiplier = 2.0
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mesh.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.top_level = true
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+
+func _update_trails(show: bool) -> void:
+	for pair in _trails:
+		var mi: MeshInstance3D = pair[0]
+		var marker: Node3D = pair[1]
+		mi.visible = show
+		if show:
+			mi.global_position = marker.global_position

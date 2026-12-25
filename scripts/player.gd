@@ -1,40 +1,45 @@
 extends CharacterBody3D
 
-## Third-person parkour controller with Xbox 360 style controls.
-## Touch: on-screen buttons (touch_controls.gd). Drag anywhere else to look.
-## Keyboard: WASD move, mouse look, Space A, F B, E X, R Y, C RB, Shift RT, Ctrl LT.
-##
-##   Left stick  move            A   jump / double jump / wall jump
-##   Hold A on a wall: climb (uses stamina)
-##   B   dash                    X   mantle or vault onto a ledge in front
-##   Y   re-centre the camera    RB  slide (while sprinting)
-##   RT  sprint                  LT  walk slowly
-##   Push into a wall while airborne: wall run
+## Third-person controller, Xbox 360 style.
+##   Left stick   move: a small push walks, a full push jogs
+##   RT (hold)    sprint. Sprint into a wall to climb it (uses stamina)
+##   A            charge jump: a quick tap is a small hop, a full charge is a high jump.
+##                A held in the air = glide (arms and legs leave trails).
+##                A pressed against a wall in the air = wall jump.
+##   X            mantle / vault onto a ledge in front (hold in the air to keep trying)
+##   Y            re-centre the camera
+##   RB           slide (sprinting)
+## Keyboard: WASD move, mouse look, Space A, E X, R Y, C RB, Shift RT.
 
-const WALK_SPEED := 6.0
+const JOG_SPEED := 6.0
 const SPRINT_SPEED := 9.5
-const JUMP_VELOCITY := 6.5
-const DOUBLE_JUMP_VELOCITY := 6.0
-const WALL_JUMP_PUSH := 7.5
+const CHARGE_MOVE_SCALE := 0.35
+const CHARGE_MAX := 0.9
+const JUMP_MIN := 4.2
+const JUMP_MAX := 10.5
 const GRAVITY := 20.0
+const GLIDE_GRAVITY_SCALE := 0.2
+const GLIDE_FALL := 2.4
+const GLIDE_SPEED := 9.0
+const WALL_JUMP_PUSH := 7.5
+const WALL_JUMP_UP := 7.5
 const WALL_RUN_GRAVITY_SCALE := 0.25
 const WALL_RUN_TIME := 1.2
-const WALL_CLIMB_SPEED := 4.5
-const MAX_STAMINA := 2.0
-const STAMINA_REGEN := 0.8
+const CLIMB_SPEED := 5.0
+const MAX_STAMINA := 4.0
+const STAMINA_DRAIN := 1.0
+const STAMINA_REGEN := 1.0
 const MANTLE_MIN := -1.0
 const MANTLE_MAX := 2.4
 const MANTLE_TIME := 0.35
-const DASH_SPEED := 16.0
-const DASH_TIME := 0.2
-const DASH_COOLDOWN := 0.7
 const SLIDE_TIME := 0.7
 const SLIDE_START := 14.0
 const STEP_DISTANCE := 2.0
 const CRACK_SPEED := 7.5
 const MOUSE_SENSITIVITY := 0.003
-const TOUCH_LOOK_SENSITIVITY := 0.005
+const TOUCH_LOOK_BASE := 0.005
 const RECENTRE_SPEED := 6.0
+const DEADZONE := 0.08
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var rig: CharacterRig = $Body
@@ -46,14 +51,12 @@ var _look_touch_index := -1
 var _recentring := false
 var _touch_ctrl = null
 var _fx = null
-var _jumps_left := 1
+var _charging := false
+var _charge_t := 0.0
 var _stamina := MAX_STAMINA
 var _wall_run_time := 0.0
 var _last_wall_normal := Vector3.ZERO
 var _busy := false
-var _dash_timer := 0.0
-var _dash_cooldown := 0.0
-var _dash_dir := Vector3.ZERO
 var _slide_timer := 0.0
 var _slide_dir := Vector3.ZERO
 var _was_on_floor := true
@@ -64,11 +67,23 @@ var _fov_base := 75.0
 
 
 func _ready() -> void:
+	add_to_group("player")
 	InputSetup.ensure()
 	camera_pivot.rotation = Vector3(_pitch, _yaw, 0.0)
 	_fov_base = camera.fov
 	_touch_ctrl = get_tree().get_first_node_in_group("touch_controls")
 	_fx = get_tree().get_first_node_in_group("effects")
+
+
+## 0..1 while A is held on the ground; used by the HUD bar.
+func charge_ratio() -> float:
+	if not _charging:
+		return 0.0
+	return _charge_t / CHARGE_MAX
+
+
+func stamina_ratio() -> float:
+	return _stamina / MAX_STAMINA
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -94,7 +109,7 @@ func _handle_touch(event: InputEventScreenTouch) -> void:
 
 func _handle_drag(event: InputEventScreenDrag) -> void:
 	if event.index == _look_touch_index:
-		_look(event.relative * TOUCH_LOOK_SENSITIVITY)
+		_look(event.relative * TOUCH_LOOK_BASE * Settings.touch_sensitivity)
 
 
 func _look(delta_angles: Vector2) -> void:
@@ -105,16 +120,23 @@ func _look(delta_angles: Vector2) -> void:
 
 
 func _read_input() -> Vector2:
+	# Look the touch controls up each frame: they may be created after the player.
+	if _touch_ctrl == null:
+		_touch_ctrl = get_tree().get_first_node_in_group("touch_controls")
 	var input := Vector2.ZERO
 	input.x = Input.get_axis("move_left", "move_right")
 	input.y = Input.get_axis("move_back", "move_forward")
 	if _touch_ctrl and _touch_ctrl.stick != Vector2.ZERO:
 		input = _touch_ctrl.stick
+	if input.length() < DEADZONE:
+		return Vector2.ZERO
 	return input.limit_length(1.0)
 
 
 func _physics_process(delta: float) -> void:
-	_dash_cooldown = maxf(_dash_cooldown - delta, 0.0)
+	if _fx == null:
+		_fx = get_tree().get_first_node_in_group("effects")
+
 	if Input.is_action_just_pressed("btn_y"):
 		_recentring = true
 	if _recentring:
@@ -130,62 +152,77 @@ func _physics_process(delta: float) -> void:
 	var input := _read_input()
 	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
 	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
-	var wish := (right * input.x + fwd * input.y).limit_length(1.0)
+	# wish keeps the analog strength of the stick (length <= 1).
+	var wish := right * input.x + fwd * input.y
 	var push := wish.normalized() if wish.length() > 0.2 else Vector3.ZERO
 
 	var on_floor := is_on_floor()
 	var sprint := Input.is_action_pressed("btn_rt")
-	var speed := SPRINT_SPEED if sprint else WALK_SPEED
-	if Input.is_action_pressed("btn_lt"):
-		speed = WALK_SPEED * 0.5
-	var jump_pressed := Input.is_action_just_pressed("btn_a")
-	var jump_held := Input.is_action_pressed("btn_a")
+	var base_speed := SPRINT_SPEED if sprint else JOG_SPEED
+	var a_pressed := Input.is_action_just_pressed("btn_a")
+	var a_held := Input.is_action_pressed("btn_a")
+	var a_released := Input.is_action_just_released("btn_a")
 
 	if on_floor:
-		_jumps_left = 1
 		_wall_run_time = 0.0
-		_last_wall_normal = Vector3.ZERO
 		_stamina = minf(_stamina + STAMINA_REGEN * delta, MAX_STAMINA)
+	_update_camera_feel(delta, sprint)
 
-	# Camera feel: wider FOV when sprinting, shake from landings.
-	var sprint_amt := 0.0
-	if sprint:
-		sprint_amt = clampf(Vector2(velocity.x, velocity.z).length() / SPRINT_SPEED, 0.0, 1.0)
-	camera.fov = lerpf(camera.fov, _fov_base + 12.0 * sprint_amt, minf(1.0, delta * 4.0))
-	_shake = lerpf(_shake, 0.0, minf(1.0, delta * 6.0))
-	camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.02
-	camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.02
-
-	# X: mantle or vault toward a ledge in front. Holding X in the air keeps trying.
-	var x_pressed := Input.is_action_just_pressed("btn_x") or (Input.is_action_pressed("btn_x") and not on_floor)
-	if push != Vector3.ZERO and x_pressed and _try_mantle(push):
-		_busy = true
+	# X: mantle. Holding X in the air keeps trying to grab a ledge.
+	var x_go := Input.is_action_just_pressed("btn_x") or (Input.is_action_pressed("btn_x") and not on_floor)
+	if push != Vector3.ZERO and x_go and _try_mantle(push):
 		rig.animate(delta, {"mode": "mantle", "speed": 0.0, "vy": 0.0, "wall_side": 0.0})
 		_was_on_floor = on_floor
 		return
 
-	# B: dash. RB: slide while sprinting.
-	if Input.is_action_just_pressed("btn_b") and _dash_cooldown <= 0.0 and _dash_timer <= 0.0:
-		_dash_dir = push if push != Vector3.ZERO else fwd
-		_dash_timer = DASH_TIME
-		_dash_cooldown = DASH_COOLDOWN
-	var horizontal := Vector2(velocity.x, velocity.z)
-	if Input.is_action_just_pressed("btn_rb") and on_floor and sprint and _slide_timer <= 0.0:
-		_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized() if horizontal.length() > 1.0 else fwd
+	# RB: slide while sprinting on the ground.
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	if Input.is_action_just_pressed("btn_rb") and on_floor and sprint and _slide_timer <= 0.0 and hspeed > 1.0:
+		_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
 		_slide_timer = SLIDE_TIME
 
 	var vy_before := velocity.y
 	var mode := "ground" if on_floor else "air"
 	var wall_side := 0.0
 
-	if _dash_timer > 0.0:
-		_dash_timer -= delta
-		mode = "dash"
-		velocity.x = _dash_dir.x * DASH_SPEED
-		velocity.z = _dash_dir.z * DASH_SPEED
+	# A on the ground: hold to charge, release to jump. Height follows the charge.
+	if on_floor and a_pressed:
+		_charging = true
+		_charge_t = 0.0
+	var jumped := false
+	if _charging:
 		if not on_floor:
-			velocity.y -= GRAVITY * delta
-	elif _slide_timer > 0.0:
+			_charging = false
+		elif a_released:
+			_charging = false
+			velocity.y = lerpf(JUMP_MIN, JUMP_MAX, _charge_t / CHARGE_MAX)
+			jumped = true
+		elif a_held:
+			_charge_t = minf(_charge_t + delta, CHARGE_MAX)
+		if _charging:
+			mode = "charge"
+
+	# Wall probe. In the air, keep probing the last wall so wall run keeps working.
+	var probe := push
+	if not on_floor and _last_wall_normal != Vector3.ZERO:
+		probe = -_last_wall_normal
+	var touching := false
+	var wall_normal := Vector3.ZERO
+	if probe != Vector3.ZERO:
+		var chest := global_position + Vector3(0.0, 0.8, 0.0)
+		var wall := _ray(chest, chest + probe * 0.9)
+		if not wall.is_empty():
+			var flat := Vector3(wall.normal.x, 0.0, wall.normal.z)
+			if flat.length() > 0.1:
+				touching = true
+				wall_normal = flat.normalized()
+				wall_side = -signf(wall_normal.dot(right))
+	_last_wall_normal = wall_normal if touching else Vector3.ZERO
+
+	var move_speed := base_speed * (CHARGE_MOVE_SCALE if _charging else 1.0)
+	var target := wish * move_speed
+
+	if _slide_timer > 0.0:
 		_slide_timer -= delta
 		mode = "slide"
 		var s := lerpf(6.0, SLIDE_START, _slide_timer / SLIDE_TIME)
@@ -195,56 +232,44 @@ func _physics_process(delta: float) -> void:
 			velocity.y = -1.0
 		else:
 			velocity.y -= GRAVITY * delta
+	elif touching and not on_floor and a_pressed:
+		mode = "wall_jump"
+		velocity = Vector3(wall_normal.x * WALL_JUMP_PUSH, WALL_JUMP_UP, wall_normal.z * WALL_JUMP_PUSH)
+		_wall_run_time = WALL_RUN_TIME
+	elif touching and sprint and push != Vector3.ZERO and _stamina > 0.0:
+		# Wall climb: keep going up. Mantle automatically when a ledge is in reach.
+		if _try_mantle(push):
+			rig.animate(delta, {"mode": "mantle", "speed": 0.0, "vy": 0.0, "wall_side": 0.0})
+			_was_on_floor = on_floor
+			return
+		mode = "climb"
+		_charging = false
+		_stamina -= STAMINA_DRAIN * delta
+		velocity = Vector3(-wall_normal.x, CLIMB_SPEED, -wall_normal.z)
+	elif touching and not on_floor and _wall_run_time < WALL_RUN_TIME and input.y > 0.3 and not sprint:
+		mode = "wall_run"
+		var tangent := Vector3.UP.cross(wall_normal).normalized()
+		if tangent.dot(fwd) < 0.0:
+			tangent = -tangent
+		_wall_run_time += delta
+		velocity.x = tangent.x * SPRINT_SPEED
+		velocity.z = tangent.z * SPRINT_SPEED
+		velocity.y -= GRAVITY * WALL_RUN_GRAVITY_SCALE * delta
+	elif on_floor:
+		velocity.x = target.x
+		velocity.z = target.z
+	elif a_held and not jumped:
+		# Glide: slow fall, steer with the stick.
+		mode = "glide"
+		velocity.y = maxf(velocity.y - GRAVITY * GLIDE_GRAVITY_SCALE * delta, -GLIDE_FALL)
+		var glide_dir := push if push != Vector3.ZERO else fwd * 0.6
+		var gt := glide_dir * GLIDE_SPEED
+		velocity.x = lerpf(velocity.x, gt.x, minf(1.0, 2.0 * delta))
+		velocity.z = lerpf(velocity.z, gt.z, minf(1.0, 2.0 * delta))
 	else:
-		# Wall probe. In the air keep probing the last wall so wall run keeps working.
-		var touching := false
-		var wall_normal := Vector3.ZERO
-		var probe := push
-		if not on_floor and _last_wall_normal != Vector3.ZERO:
-			probe = -_last_wall_normal
-		if probe != Vector3.ZERO and not on_floor:
-			var chest := global_position + Vector3(0.0, 0.8, 0.0)
-			var wall := _ray(chest, chest + probe * 0.9)
-			if not wall.is_empty():
-				var flat := Vector3(wall.normal.x, 0.0, wall.normal.z)
-				if flat.length() > 0.1:
-					touching = true
-					wall_normal = flat.normalized()
-					wall_side = -signf(wall_normal.dot(right))
-		_last_wall_normal = wall_normal if touching else Vector3.ZERO
-
-		if touching and jump_pressed:
-			mode = "wall_jump"
-			velocity = Vector3(wall_normal.x * WALL_JUMP_PUSH, JUMP_VELOCITY, wall_normal.z * WALL_JUMP_PUSH)
-			_wall_run_time = WALL_RUN_TIME
-			_jumps_left = 1
-		elif touching and jump_held and _stamina > 0.0:
-			mode = "climb"
-			_stamina -= delta
-			velocity = Vector3(-wall_normal.x * 0.5, WALL_CLIMB_SPEED, -wall_normal.z * 0.5)
-		elif touching and _wall_run_time < WALL_RUN_TIME and input.y > 0.3:
-			mode = "wall_run"
-			var tangent := Vector3.UP.cross(wall_normal).normalized()
-			if tangent.dot(fwd) < 0.0:
-				tangent = -tangent
-			_wall_run_time += delta
-			velocity.x = tangent.x * SPRINT_SPEED
-			velocity.z = tangent.z * SPRINT_SPEED
-			velocity.y -= GRAVITY * WALL_RUN_GRAVITY_SCALE * delta
-		else:
-			var target := wish * speed
-			if on_floor:
-				velocity.x = target.x
-				velocity.z = target.z
-				if jump_pressed:
-					velocity.y = JUMP_VELOCITY
-			else:
-				velocity.y -= GRAVITY * delta
-				velocity.x = lerpf(velocity.x, target.x, minf(1.0, 4.0 * delta))
-				velocity.z = lerpf(velocity.z, target.z, minf(1.0, 4.0 * delta))
-				if jump_pressed and _jumps_left > 0:
-					velocity.y = DOUBLE_JUMP_VELOCITY
-					_jumps_left -= 1
+		velocity.y -= GRAVITY * delta
+		velocity.x = lerpf(velocity.x, target.x, minf(1.0, 4.0 * delta))
+		velocity.z = lerpf(velocity.z, target.z, minf(1.0, 4.0 * delta))
 
 	move_and_slide()
 
@@ -263,6 +288,16 @@ func _physics_process(delta: float) -> void:
 		"vy": vy_before,
 		"wall_side": wall_side,
 	})
+
+
+func _update_camera_feel(delta: float, sprint: bool) -> void:
+	var sprint_amt := 0.0
+	if sprint:
+		sprint_amt = clampf(Vector2(velocity.x, velocity.z).length() / SPRINT_SPEED, 0.0, 1.0)
+	camera.fov = lerpf(camera.fov, _fov_base + 12.0 * sprint_amt, minf(1.0, delta * 4.0))
+	_shake = lerpf(_shake, 0.0, minf(1.0, delta * 6.0))
+	camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.02
+	camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.02
 
 
 ## Looks for a ledge in front (along dir) and smoothly moves the player onto it.
@@ -284,7 +319,9 @@ func _try_mantle(dir: Vector3) -> bool:
 		return false
 
 	var target := Vector3(probe.x, top.position.y + 0.05, probe.z)
+	_busy = true
 	velocity = Vector3.ZERO
+	_charging = false
 	var tween := create_tween()
 	tween.tween_property(self, "global_position", target, MANTLE_TIME)
 	tween.tween_callback(func() -> void: _busy = false)
@@ -307,7 +344,7 @@ func _on_land(impact_vy: float) -> void:
 		_fx.crack(hit.position, hit.normal, 1.2 + impact * 0.06, true)
 
 
-## Sprinting on the ground leaves cracks under the feet.
+## Sprinting on the ground leaves cracks under the feet, alternating left and right.
 func _footsteps(on_floor: bool, sprint: bool) -> void:
 	var hv := Vector2(velocity.x, velocity.z).length()
 	if on_floor and sprint and hv > CRACK_SPEED:
