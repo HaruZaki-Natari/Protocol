@@ -8,3 +8,4 @@ build/
 *.apk
 *.aab
 *.keystore
+art/src/

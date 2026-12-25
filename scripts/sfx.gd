@@ -35,6 +35,14 @@ static func _build(sound_name: String) -> AudioStreamWAV:
 		"engine":
 			samples = _engine(rng)
 			loops = true
+		"shot":
+			samples = _shot(rng)
+		"hit":
+			samples = _hit(rng)
+		"slash":
+			samples = _slash(rng)
+		"hurt":
+			samples = _hurt(rng)
 		_:
 			samples = PackedFloat32Array([0.0])
 	return _to_wav(samples, loops)
@@ -127,6 +135,74 @@ static func _engine(rng: RandomNumberGenerator) -> PackedFloat32Array:
 
 static func _saw(cycles: float) -> float:
 	return 2.0 * (cycles - floorf(cycles)) - 1.0
+
+
+static func _shot(rng: RandomNumberGenerator) -> PackedFloat32Array:
+	# Magic bolt: a falling chirp with a little sparkle.
+	var n := int(0.12 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		phase += TAU * (900.0 - 600.0 * (t / 0.12)) / RATE
+		out[i] = (sin(phase) * 0.5 + (rng.randf() * 2.0 - 1.0) * 0.1) * exp(-t * 18.0)
+	return out
+
+
+static func _hit(rng: RandomNumberGenerator) -> PackedFloat32Array:
+	# Short thump on impact.
+	var n := int(0.1 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp := 0.0
+	var a := _lp_alpha(1200.0)
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rng.randf() * 2.0 - 1.0 - lp) * a
+		out[i] = (lp + sin(TAU * 160.0 * t) * 0.5) * exp(-t * 35.0)
+	return out
+
+
+static func _slash(rng: RandomNumberGenerator) -> PackedFloat32Array:
+	# Blade swoosh: noise whose brightness rises through the swing.
+	var n := int(0.18 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var lp := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		lp += (rng.randf() * 2.0 - 1.0 - lp) * _lp_alpha(400.0 + 2500.0 * (t / 0.18))
+		out[i] = lp * sin(PI * t / 0.18) * 0.8
+	return out
+
+
+static func _hurt(rng: RandomNumberGenerator) -> PackedFloat32Array:
+	# Low falling square tone when the hero takes damage.
+	var n := int(0.25 * RATE)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / RATE
+		phase += TAU * (220.0 - 110.0 * (t / 0.25)) / RATE
+		var sq := 1.0 if sin(phase) > 0.0 else -1.0
+		out[i] = sq * 0.25 * exp(-t * 8.0)
+	return out
+
+
+## Plays a positional one-shot sound. parent must be in the tree; the player frees itself when done.
+static func play_at(parent: Node, sound_name: String, pos: Vector3, pitch_var: float = 0.08, volume_db: float = 0.0) -> void:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = get_stream(sound_name)
+	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
+	p.volume_db = volume_db
+	p.unit_size = 6.0
+	p.max_distance = 40.0
+	parent.add_child(p)
+	p.global_position = pos
+	p.finished.connect(p.queue_free)
+	p.play()
 
 
 static func _to_wav(samples: PackedFloat32Array, loops: bool) -> AudioStreamWAV:
