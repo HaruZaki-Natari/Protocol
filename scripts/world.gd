@@ -70,6 +70,13 @@ var _leaf_mats: Array[StandardMaterial3D] = []
 var _pole_mat: StandardMaterial3D
 var _lamp_mat: StandardMaterial3D
 var _bush_mesh: SphereMesh
+var _sign_mats: Array[StandardMaterial3D] = []
+var _roof_t: Array[Transform3D] = []
+var _ac_mesh: BoxMesh
+var _ac_mat: StandardMaterial3D
+var _bin_mesh: BoxMesh
+var _bin_mat: StandardMaterial3D
+var _motes: GPUParticles3D
 
 
 func _ready() -> void:
@@ -87,6 +94,8 @@ func _ready() -> void:
 	_build_circuit()
 	_spawn_npcs()
 	_build_objective_label()
+	_setup_sun()
+	_build_motes()
 
 	# Spawn on the street crossing near the centre of the city.
 	if _player:
@@ -97,6 +106,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if _motes and _player:
+		_motes.global_position = _player.global_position + Vector3(0.0, 3.0, 0.0)
 	if _circuit_running:
 		_circuit_time += delta
 	_update_objective()
@@ -157,6 +168,11 @@ func apply_settings() -> void:
 	var sun := get_parent().get_node_or_null("Sun") as DirectionalLight3D
 	if sun:
 		sun.shadow_enabled = Settings.shadows
+	if _world_env and _world_env.environment:
+		# Glow (bloom for neon) is the costliest of the extras; only on Medium and up.
+		_world_env.environment.glow_enabled = Settings.quality >= 1
+	if _motes:
+		_motes.amount_ratio = [0.3, 0.6, 1.0][clampi(Settings.quality, 0, 2)]
 	_cull_timer = 0.0
 
 
@@ -223,6 +239,14 @@ func _make_materials() -> void:
 	_leaf_mats = [_solid_mat(Color(0.2, 0.48, 0.22)), _solid_mat(Color(0.28, 0.55, 0.25)), _solid_mat(Color(0.16, 0.4, 0.2))]
 	_pole_mat = _solid_mat(Color(0.25, 0.27, 0.3))
 	_lamp_mat = _emissive_mat(Color(1.0, 0.85, 0.6))
+	for c in [Color(1.0, 0.2, 0.55), Color(0.2, 0.9, 1.0), Color(1.0, 0.7, 0.15), Color(0.5, 1.0, 0.4)]:
+		_sign_mats.append(_emissive_mat(c))
+	_ac_mesh = BoxMesh.new()
+	_ac_mesh.size = Vector3(1.6, 1.0, 1.2)
+	_ac_mat = _solid_mat(Color(0.55, 0.57, 0.6))
+	_bin_mesh = BoxMesh.new()
+	_bin_mesh.size = Vector3(0.6, 0.9, 0.6)
+	_bin_mat = _solid_mat(Color(0.15, 0.3, 0.2))
 
 
 func _solid_mat(c: Color) -> StandardMaterial3D:
@@ -390,6 +414,8 @@ func _build_block(gx: int, gz: int) -> void:
 		_landmark_pos = Vector3(cx, h, cz)
 		_build_landmark_beacon(Vector3(cx, h, cz))
 	_build_building(Vector3(cx, 0.0, cz), Vector3(w, h, d), zone)
+	_multimesh(_ac_mesh, _ac_mat, _roof_t)
+	_roof_t.clear()
 
 	# Parked cars on the street beside the block. Denser downtown.
 	var car_chance: float = [0.1, 0.06, 0.04, 0.02][zone]
@@ -419,6 +445,11 @@ func _decorate_streets(bx: float, bz: float) -> void:
 			_add_tree(tree_t, crown_t, Vector3(x, 0.0, sz + side * TREE_X))
 		for x in [bx + 30.0, bx + 80.0]:
 			_add_lamp(pole_t, lamp_t, Vector3(x, 0.0, sz + side * LAMP_X))
+	var bin_t: Array[Transform3D] = []
+	for side in [-1.0, 1.0]:
+		bin_t.append(Transform3D(Basis(), Vector3(ex + side * LAMP_X, 0.45, bz + 55.0)))
+		bin_t.append(Transform3D(Basis(), Vector3(bx + 55.0, 0.45, sz + side * LAMP_X)))
+	_multimesh(_bin_mesh, _bin_mat, bin_t)
 	_multimesh(_trunk_mesh, _trunk_mat, tree_t)
 	_multimesh_at(_crown_mesh, crown_t)
 	_multimesh(_pole_mesh, _pole_mat, pole_t)
@@ -575,6 +606,26 @@ func _build_building(center: Vector3, size: Vector3, zone: int) -> void:
 		"h": size.y,
 		"zone": zone,
 	})
+
+	# Neon sign on the front of downtown and midtown buildings.
+	if (zone == Zone.DOWNTOWN or zone == Zone.MIDTOWN) and size.y > 20.0 and _rng.randf() < 0.5:
+		var sw := _rng.randf_range(4.0, 7.0)
+		var sh := _rng.randf_range(1.2, 2.2)
+		var sy := _rng.randf_range(5.0, minf(size.y - 6.0, 28.0))
+		var sign_mesh := BoxMesh.new()
+		sign_mesh.size = Vector3(sw, sh, 0.15)
+		var sign_inst := MeshInstance3D.new()
+		sign_inst.mesh = sign_mesh
+		sign_inst.material_override = _sign_mats[_rng.randi() % _sign_mats.size()]
+		sign_inst.position = Vector3(_rng.randf_range(-half.x * 0.3, half.x * 0.3), sy, half.z + 0.08)
+		body.add_child(sign_inst)
+
+	# Rooftop AC units on tall buildings (drawn with MultiMesh per block).
+	if size.y > 30.0:
+		for k in _rng.randi_range(1, 3):
+			var rx := _rng.randf_range(-half.x * 0.6, half.x * 0.6)
+			var rz := _rng.randf_range(-half.z * 0.6, half.z * 0.6)
+			_roof_t.append(Transform3D(Basis(), center + Vector3(rx, size.y + 0.5, rz)))
 
 	# Balconies on taller buildings give something to climb.
 	if size.y > 14.0 and zone != Zone.INDUSTRIAL:
@@ -740,3 +791,50 @@ func _zone_at(p: Vector3) -> int:
 	var gx := clampi(int(floor((p.x - _start_x + STREET * 0.5) / PITCH)), 0, COLS - 1)
 	var gz := clampi(int(floor((p.z - _start_z + STREET * 0.5) / PITCH)), 0, ROWS - 1)
 	return _zone_of(gx, gz)
+
+
+## Low evening sun with warm light, so the city reads as golden hour.
+func _setup_sun() -> void:
+	var sun := get_parent().get_node_or_null("Sun") as DirectionalLight3D
+	if sun:
+		sun.light_color = Color(1.0, 0.82, 0.62)
+		sun.light_energy = 1.15
+	if _world_env and _world_env.environment:
+		var env := _world_env.environment
+		env.glow_enabled = Settings.quality >= 1
+		env.glow_intensity = 0.6
+		env.glow_bloom = 0.05
+		env.glow_hdr_threshold = 1.0
+
+
+## Dust motes drifting in the air around the player. Adds depth for almost no cost.
+func _build_motes() -> void:
+	_motes = GPUParticles3D.new()
+	_motes.amount = 120
+	_motes.lifetime = 8.0
+	_motes.local_coords = false
+	_motes.visibility_aabb = AABB(Vector3(-40, -20, -40), Vector3(80, 40, 80))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(30.0, 8.0, 30.0)
+	pm.direction = Vector3(1.0, 0.2, 0.3)
+	pm.spread = 40.0
+	pm.initial_velocity_min = 0.1
+	pm.initial_velocity_max = 0.4
+	pm.gravity = Vector3.ZERO
+	pm.scale_min = 0.6
+	pm.scale_max = 1.4
+	_motes.process_material = pm
+	var quad := QuadMesh.new()
+	quad.size = Vector2(0.06, 0.06)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.albedo_color = Color(1.0, 0.95, 0.85, 0.5)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.no_depth_test = false
+	quad.material = mat
+	_motes.draw_pass_1 = quad
+	add_child(_motes)
+	_motes.emitting = true
