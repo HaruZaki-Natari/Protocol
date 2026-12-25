@@ -1,11 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://scripts/player.gd" id="1_player"]
 [ext_resource type="Script" path="res://scripts/world.gd" id="2_world"]
-
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
-radius = 0.4
-height = 1.8
+[ext_resource type="Script" path="res://scripts/character_rig.gd" id="3_rig"]
+[ext_resource type="Script" path="res://scripts/effects.gd" id="4_fx"]
+[ext_resource type="Script" path="res://scripts/touch_controls.gd" id="5_touch"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_body"]
 radius = 0.4
@@ -16,6 +15,9 @@ height = 1.8
 [node name="World" type="Node3D" parent="."]
 script = ExtResource("2_world")
 
+[node name="Effects" type="Node3D" parent="."]
+script = ExtResource("4_fx")
+
 [node name="Sun" type="DirectionalLight3D" parent="."]
 transform = Transform3D(0.707, -0.5, 0.5, 0, 0.707, 0.707, -0.707, -0.5, 0.5, 0, 10, 0)
 shadow_enabled = true
@@ -23,9 +25,8 @@ shadow_enabled = true
 [node name="Player" type="CharacterBody3D" parent="."]
 script = ExtResource("1_player")
 
-[node name="Body" type="MeshInstance3D" parent="Player"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
-mesh = SubResource("CapsuleMesh_body")
+[node name="Body" type="Node3D" parent="Player"]
+script = ExtResource("3_rig")
 
 [node name="Collision" type="CollisionShape3D" parent="Player"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
@@ -48,3 +49,9 @@ offset_top = 12.0
 offset_right = 400.0
 offset_bottom = 40.0
 text = "Protocol - city prototype"
+
+[node name="TouchUI" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="Controls" type="Control" parent="TouchUI"]
+script = ExtResource("5_touch")
