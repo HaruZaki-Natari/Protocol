@@ -30,6 +30,7 @@ var _brake_max := 30.0
 var _max_steer := 0.5
 var _built := false
 var _touch_ctrl = null
+var _engine: AudioStreamPlayer3D
 
 
 func _ready() -> void:
@@ -69,6 +70,13 @@ func _build() -> void:
 	max_speed = k["max_speed"]
 	center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM
 	center_of_mass = Vector3(0.0, -0.3, 0.0)
+
+	_engine = AudioStreamPlayer3D.new()
+	_engine.stream = Sfx.get_stream("engine")
+	_engine.unit_size = 6.0
+	_engine.max_distance = 45.0
+	_engine.volume_db = -14.0
+	add_child(_engine)
 
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -167,6 +175,8 @@ func _physics_process(delta: float) -> void:
 		engine_force = 0.0
 		brake = 12.0
 		steering = lerpf(steering, 0.0, minf(1.0, delta * 6.0))
+		if _engine and _engine.playing:
+			_engine.stop()
 		return
 
 	if _touch_ctrl == null:
@@ -198,3 +208,7 @@ func _physics_process(delta: float) -> void:
 	engine_force = 0.0 if going_fast else throttle * _engine_max
 	brake = brk * _brake_max
 	steering = lerpf(steering, -stick.x * _max_steer, minf(1.0, delta * 8.0))
+	if _engine:
+		if not _engine.playing:
+			_engine.play()
+		_engine.pitch_scale = 0.6 + clampf(absf(forward_speed) / max_speed, 0.0, 1.0) * 1.1

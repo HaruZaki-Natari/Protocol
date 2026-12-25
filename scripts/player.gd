@@ -223,6 +223,8 @@ func _physics_process(delta: float) -> void:
 			_charging = false
 			velocity.y = lerpf(JUMP_MIN, JUMP_MAX, _charge_t / CHARGE_MAX)
 			jumped = true
+			if _fx != null:
+				_fx.sfx("jump", global_position, 0.06, -6.0)
 		elif a_held:
 			_charge_t = minf(_charge_t + delta, CHARGE_MAX)
 		if _charging:
@@ -261,6 +263,8 @@ func _physics_process(delta: float) -> void:
 	elif touching and not on_floor and a_pressed:
 		mode = "wall_jump"
 		velocity = Vector3(wall_normal.x * WALL_JUMP_PUSH, WALL_JUMP_UP, wall_normal.z * WALL_JUMP_PUSH)
+		if _fx != null:
+			_fx.sfx("jump", global_position, 0.06, -4.0)
 		_wall_run_time = WALL_RUN_TIME
 	elif touching and sprint and push != Vector3.ZERO and _stamina > 0.0:
 		# Wall climb: keep going up. Mantle automatically when a ledge is in reach.
@@ -314,6 +318,8 @@ func _physics_process(delta: float) -> void:
 		"vy": vy_before,
 		"wall_side": wall_side,
 	})
+	if _fx != null:
+		_fx.set_whoosh(mode == "glide", velocity.length() / GLIDE_SPEED)
 
 
 func _update_camera_feel(delta: float, sprint: bool) -> void:
@@ -359,6 +365,8 @@ func _on_land(impact_vy: float) -> void:
 	if impact < 4.0:
 		return
 	rig.land(clampf(impact / 14.0, 0.2, 1.0))
+	if _fx != null:
+		_fx.sfx("land", global_position, 0.05, clampf(-12.0 + impact * 0.8, -12.0, 0.0))
 	_shake = maxf(_shake, clampf(impact / 16.0, 0.1, 0.9))
 	if _fx == null:
 		return
@@ -384,9 +392,10 @@ func _foot_cracks(delta: float, on_floor: bool, sprint: bool) -> void:
 		if not hit.is_empty():
 			height = p.y - hit.position.y
 		var contact := height < 0.13
-		if contact and _foot_air[i] and on_floor and sprint and hv > CRACK_SPEED and _foot_cd[i] <= 0.0:
+		if contact and _foot_air[i] and on_floor and hv > 1.0 and _foot_cd[i] <= 0.0 and _fx != null and not hit.is_empty():
 			_foot_cd[i] = 0.18
-			if _fx != null:
+			_fx.sfx("step", hit.position, 0.12, -10.0 if sprint else -16.0)
+			if sprint and hv > CRACK_SPEED:
 				_fx.crack(hit.position, hit.normal, randf_range(0.7, 1.0), false)
 				_fx.dust(hit.position, 3, 0.3)
 		_foot_air[i] = not contact
@@ -422,6 +431,8 @@ func _try_enter() -> bool:
 		return false
 	_car = c
 	c.set_driven(true)
+	if _fx != null:
+		_fx.set_whoosh(false, 0.0)
 	velocity = Vector3.ZERO
 	_charging = false
 	collision_layer = 0

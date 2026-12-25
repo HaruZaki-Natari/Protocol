@@ -9,11 +9,41 @@ const CRACK_FADE := 2.0
 
 var _crack_tex: ImageTexture
 var _cracks: Array = []
+var _whoosh: AudioStreamPlayer
 
 
 func _ready() -> void:
 	add_to_group("effects")
 	_crack_tex = _make_crack_texture()
+	_whoosh = AudioStreamPlayer.new()
+	_whoosh.stream = Sfx.get_stream("whoosh")
+	add_child(_whoosh)
+
+
+## Plays a positional one-shot sound at pos. Freed when finished.
+func sfx(sound: String, pos: Vector3, pitch_var: float = 0.08, volume_db: float = 0.0) -> void:
+	var p := AudioStreamPlayer3D.new()
+	p.stream = Sfx.get_stream(sound)
+	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
+	p.volume_db = volume_db
+	p.unit_size = 4.0
+	p.max_distance = 60.0
+	add_child(p)
+	p.global_position = pos
+	p.finished.connect(p.queue_free)
+	p.play()
+
+
+## Wind loop while gliding. strength 0..1 sets the loudness.
+func set_whoosh(on: bool, strength: float) -> void:
+	if _whoosh == null:
+		return
+	if on:
+		if not _whoosh.playing:
+			_whoosh.play()
+		_whoosh.volume_db = lerpf(-30.0, -10.0, clampf(strength, 0.0, 1.0))
+	elif _whoosh.playing:
+		_whoosh.stop()
 
 
 ## Spawns one crack decal on the ground. scale_f scales it, big makes a heavier crack.
