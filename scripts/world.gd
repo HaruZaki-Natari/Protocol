@@ -1,94 +1,99 @@
 extends Node3D
 
-## Procedural chibi island world.
-## Size: 3000 x 4000 units (X x Z), split into square chunks, surrounded by sea.
-## Terrain, colours, trees, rocks and flowers are generated from one seed.
+## Procedural city: 3000 x 4000 units of city blocks, streets, buildings with
+## balconies (ledges) and parked cars. Generated from one seed, so every run matches.
 
 const WORLD_SIZE := Vector2(3000.0, 4000.0)
-const CHUNK_SIZE := 250.0
-const CHUNKS_X := 12   # 3000 / 250
-const CHUNKS_Z := 16   # 4000 / 250
-const CELLS := 25                  # quads per chunk side
-const CELL := CHUNK_SIZE / CELLS   # 10 units per quad
-const WATER_LEVEL := 0.0
+const BLOCK := 110.0
+const STREET := 24.0
+const PITCH := 134.0          # BLOCK + STREET
+const COLS := 22
+const ROWS := 29
 const WORLD_SEED := 55555
 
-const TREE_ATTEMPTS := 14
-const ROCK_ATTEMPTS := 3
-const FLOWER_ATTEMPTS := 10
-
-var _height_noise := FastNoiseLite.new()
-var _detail_noise := FastNoiseLite.new()
 var _rng := RandomNumberGenerator.new()
-
-var _terrain_mat: StandardMaterial3D
-var _veg_mat: StandardMaterial3D
-var _trunk_mesh: CylinderMesh
-var _canopy_mesh: SphereMesh
-var _rock_mesh: SphereMesh
-var _flower_mesh: SphereMesh
+var _facade_mats: Array[StandardMaterial3D] = []
+var _ledge_mat: StandardMaterial3D
+var _asphalt_mat: StandardMaterial3D
+var _sidewalk_mat: StandardMaterial3D
+var _car_colors: Array[Color] = [
+	Color(0.8, 0.15, 0.15), Color(0.92, 0.92, 0.94), Color(0.15, 0.3, 0.7),
+	Color(0.95, 0.75, 0.2), Color(0.2, 0.2, 0.22)]
+var _start_x := 0.0
+var _start_z := 0.0
 
 
 func _ready() -> void:
-	_setup_noise()
-	_setup_materials()
+	_rng.seed = WORLD_SEED
+	_start_x = -(COLS * PITCH - STREET) * 0.5
+	_start_z = -(ROWS * PITCH - STREET) * 0.5
+	_make_materials()
 	_setup_environment()
-	_build_water()
+	_build_ground()
+	for gz in ROWS:
+		for gx in COLS:
+			_build_block(gx, gz)
 
-	for cz in CHUNKS_Z:
-		for cx in CHUNKS_X:
-			_build_chunk(cx, cz)
-
-	# Place the player on the island, just above the ground.
+	# Spawn on the street crossing near the centre of the city.
 	var player := get_parent().get_node_or_null("Player") as Node3D
 	if player:
-		player.position = Vector3(0.0, height_at(0.0, 0.0) + 3.0, 0.0)
+		var spawn_x := _start_x + 11.0 * PITCH - STREET * 0.5
+		var spawn_z := _start_z + 14.0 * PITCH - STREET * 0.5
+		player.position = Vector3(spawn_x, 0.5, spawn_z)
 
 
-func _setup_noise() -> void:
-	_height_noise.seed = WORLD_SEED
-	_height_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_height_noise.frequency = 0.0011
-	_height_noise.fractal_octaves = 4
+func _make_materials() -> void:
+	var tex := _window_texture()
+	var facade_colors := [
+		Color(0.92, 0.9, 0.86), Color(0.7, 0.75, 0.8),
+		Color(0.85, 0.62, 0.52), Color(0.55, 0.6, 0.67)]
+	for c in facade_colors:
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex
+		m.albedo_color = c
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3(0.15, 0.15, 0.15)
+		m.roughness = 0.6
+		_facade_mats.append(m)
 
-	_detail_noise.seed = WORLD_SEED + 1
-	_detail_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	_detail_noise.frequency = 0.02
-	_detail_noise.fractal_octaves = 2
+	_ledge_mat = StandardMaterial3D.new()
+	_ledge_mat.albedo_color = Color(0.78, 0.76, 0.72)
+	_ledge_mat.roughness = 0.85
+
+	_asphalt_mat = StandardMaterial3D.new()
+	_asphalt_mat.albedo_color = Color(0.16, 0.16, 0.18)
+	_asphalt_mat.roughness = 0.95
+
+	_sidewalk_mat = StandardMaterial3D.new()
+	_sidewalk_mat.albedo_color = Color(0.62, 0.6, 0.58)
+	_sidewalk_mat.roughness = 0.9
 
 
-func _setup_materials() -> void:
-	_terrain_mat = StandardMaterial3D.new()
-	_terrain_mat.vertex_color_use_as_albedo = true
-	_terrain_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_terrain_mat.roughness = 0.9
-
-	_veg_mat = StandardMaterial3D.new()
-	_veg_mat.vertex_color_use_as_albedo = true
-	_veg_mat.roughness = 0.8
-
-	_trunk_mesh = CylinderMesh.new()
-	_trunk_mesh.top_radius = 0.22
-	_trunk_mesh.bottom_radius = 0.3
-	_trunk_mesh.height = 2.0
-
-	_canopy_mesh = SphereMesh.new()
-	_canopy_mesh.radius = 1.5
-	_canopy_mesh.height = 2.6
-
-	_rock_mesh = SphereMesh.new()
-	_rock_mesh.radius = 1.0
-	_rock_mesh.height = 0.7
-
-	_flower_mesh = SphereMesh.new()
-	_flower_mesh.radius = 0.18
-	_flower_mesh.height = 0.36
+## Simple window grid used as the facade texture (tinted per material).
+func _window_texture() -> ImageTexture:
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(1.0, 1.0, 1.0, 1.0))
+	var glass := Color(0.3, 0.38, 0.46)
+	var floor_line := Color(0.8, 0.8, 0.8)
+	for y in range(64):
+		for x in range(64):
+			var in_window_x := (x >= 8 and x < 28) or (x >= 36 and x < 56)
+			var in_window_y := y >= 10 and y < 40
+			if in_window_x and in_window_y:
+				img.set_pixel(x, y, glass)
+			elif y >= 40 and y < 43:
+				img.set_pixel(x, y, floor_line)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func _setup_environment() -> void:
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.42, 0.72, 1.0)
-	sky_material.sky_horizon_color = Color(0.86, 0.95, 1.0)
+	sky_material.sky_top_color = Color(0.36, 0.56, 0.86)
+	sky_material.sky_horizon_color = Color(0.82, 0.86, 0.9)
+	sky_material.ground_horizon_color = Color(0.6, 0.62, 0.66)
+	sky_material.ground_bottom_color = Color(0.3, 0.3, 0.33)
 
 	var sky := Sky.new()
 	sky.sky_material = sky_material
@@ -97,238 +102,157 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.85, 0.93, 1.0)
-	env.fog_density = 0.0004
+	env.fog_light_color = Color(0.7, 0.76, 0.84)
+	env.fog_density = 0.0009
 
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env
 	add_child(world_env)
 
 
-func _build_water() -> void:
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(WORLD_SIZE.x + 800.0, WORLD_SIZE.y + 800.0)
+func _build_ground() -> void:
+	# Sidewalk ground with collision; streets are thin strips on top.
+	var full := Vector3(WORLD_SIZE.x + 400.0, 1.0, WORLD_SIZE.y + 400.0)
+	var ground := StaticBody3D.new()
+	add_child(ground)
 
-	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.3, 0.75, 0.95, 0.8)
-	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_mat.roughness = 0.15
+	var mesh := BoxMesh.new()
+	mesh.size = full
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _sidewalk_mat
+	mi.position = Vector3(0.0, -0.5, 0.0)
+	ground.add_child(mi)
+	_add_box_collision(ground, full, Vector3(0.0, -0.5, 0.0))
 
-	var water := MeshInstance3D.new()
-	water.mesh = plane
-	water.material_override = water_mat
-	water.position = Vector3(0.0, WATER_LEVEL, 0.0)
-	add_child(water)
-
-
-## Height of the island surface at a world position.
-func height_at(x: float, z: float) -> float:
-	var d := sqrt(pow(x / (WORLD_SIZE.x * 0.5), 2.0) + pow(z / (WORLD_SIZE.y * 0.5), 2.0))
-	var mask := clampf(1.0 - pow(d, 2.4), 0.0, 1.0)  # 1 at centre, 0 at the coast
-	var n := _height_noise.get_noise_2d(x, z) * 0.5 + 0.5
-	var land := mask * 8.0 + pow(n, 1.7) * 55.0 * mask
-	return land + _detail_noise.get_noise_2d(x, z) * 1.5 - (1.0 - mask) * 15.0
+	for k in range(ROWS + 1):
+		_add_street(Vector3(WORLD_SIZE.x + 400.0, 0.04, STREET),
+			Vector3(0.0, 0.02, _start_z + k * PITCH - STREET * 0.5))
+	for k in range(COLS + 1):
+		_add_street(Vector3(STREET, 0.04, WORLD_SIZE.y + 400.0),
+			Vector3(_start_x + k * PITCH - STREET * 0.5, 0.02, 0.0))
 
 
-func _normal_at(x: float, z: float) -> Vector3:
-	var dx := height_at(x + CELL, z) - height_at(x - CELL, z)
-	var dz := height_at(x, z + CELL) - height_at(x, z - CELL)
-	return Vector3(-dx, 2.0 * CELL, -dz).normalized()
+func _add_street(size: Vector3, pos: Vector3) -> void:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _asphalt_mat
+	mi.position = pos
+	add_child(mi)
 
 
-func _terrain_color(h: float, normal_y: float, x: float, z: float) -> Color:
-	var patch := clampf(_detail_noise.get_noise_2d(x * 0.02, z * 0.02) * 0.5 + 0.5, 0.0, 1.0)
-	var sand := Color(0.98, 0.91, 0.62)
-	var grass_light := Color(0.68, 0.93, 0.52)
-	var grass_deep := Color(0.42, 0.8, 0.45)
-	var rock := Color(0.8, 0.72, 0.66)
-	var snow := Color(0.98, 0.98, 1.0)
+func _build_block(gx: int, gz: int) -> void:
+	var bx := _start_x + gx * PITCH
+	var bz := _start_z + gz * PITCH
 
-	var c: Color
-	if h < WATER_LEVEL + 1.5:
-		c = sand
-	elif h < 20.0:
-		c = grass_light.lerp(grass_deep, patch)
-	elif h < 45.0:
-		c = grass_deep.lerp(rock, clampf((h - 35.0) / 10.0, 0.0, 1.0))
-	else:
-		c = rock.lerp(snow, clampf((h - 55.0) / 10.0, 0.0, 1.0))
-
-	# Steep faces show rock.
-	if normal_y < 0.75:
-		c = c.lerp(rock, clampf((0.75 - normal_y) / 0.25, 0.0, 1.0))
-	return c
-
-
-func _build_chunk(cx: int, cz: int) -> void:
-	var origin := Vector3(
-		-WORLD_SIZE.x * 0.5 + (cx + 0.5) * CHUNK_SIZE,
-		0.0,
-		-WORLD_SIZE.y * 0.5 + (cz + 0.5) * CHUNK_SIZE)
-
-	var chunk := Node3D.new()
-	chunk.name = "Chunk_%d_%d" % [cx, cz]
-	chunk.position = origin
-	add_child(chunk)
-
-	var samples := CELLS + 1
-	var half := CELLS * 0.5
-	var heights := PackedFloat32Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	heights.resize(samples * samples)
-	normals.resize(samples * samples)
-	colors.resize(samples * samples)
-
-	for j in samples:
-		for i in samples:
-			var idx := j * samples + i
-			var wx := origin.x + (i - half) * CELL
-			var wz := origin.z + (j - half) * CELL
-			var h := height_at(wx, wz)
-			var n := _normal_at(wx, wz)
-			heights[idx] = h
-			normals[idx] = n
-			colors[idx] = _terrain_color(h, n.y, wx, wz)
-
-	# Visual mesh.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for j in CELLS:
-		for i in CELLS:
-			var a := j * samples + i
-			var b := a + 1
-			var c := a + samples
-			var d := c + 1
-			_emit(st, a, i, j, half, heights, normals, colors)
-			_emit(st, c, i, j + 1, half, heights, normals, colors)
-			_emit(st, b, i + 1, j, half, heights, normals, colors)
-			_emit(st, b, i + 1, j, half, heights, normals, colors)
-			_emit(st, c, i, j + 1, half, heights, normals, colors)
-			_emit(st, d, i + 1, j + 1, half, heights, normals, colors)
-
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.mesh = st.commit()
-	mesh_instance.material_override = _terrain_mat
-	chunk.add_child(mesh_instance)
-
-	# Collision uses a heightmap scaled to the chunk grid.
-	var shape := HeightMapShape3D.new()
-	shape.map_width = samples
-	shape.map_depth = samples
-	shape.map_data = heights
-
-	var collision := CollisionShape3D.new()
-	collision.shape = shape
-	collision.scale = Vector3(CELL, 1.0, CELL)
-	var body := StaticBody3D.new()
-	body.add_child(collision)
-	chunk.add_child(body)
-
-	_scatter_vegetation(chunk, origin, cx, cz)
-
-
-func _emit(st: SurfaceTool, idx: int, i: int, j: int, half: float,
-		heights: PackedFloat32Array, normals: PackedVector3Array, colors: PackedColorArray) -> void:
-	st.set_color(colors[idx])
-	st.set_normal(normals[idx])
-	st.add_vertex(Vector3((i - half) * CELL, heights[idx], (j - half) * CELL))
-
-
-func _scatter_vegetation(chunk: Node3D, origin: Vector3, cx: int, cz: int) -> void:
-	_rng.seed = WORLD_SEED + cx * 7919 + cz * 104729
-
-	var trunk_t: Array[Transform3D] = []
-	var trunk_c: Array[Color] = []
-	var canopy_t: Array[Transform3D] = []
-	var canopy_c: Array[Color] = []
-	var rock_t: Array[Transform3D] = []
-	var rock_c: Array[Color] = []
-	var flower_t: Array[Transform3D] = []
-	var flower_c: Array[Color] = []
-
-	for k in TREE_ATTEMPTS:
-		var lx := _rng.randf_range(-CHUNK_SIZE * 0.5, CHUNK_SIZE * 0.5)
-		var lz := _rng.randf_range(-CHUNK_SIZE * 0.5, CHUNK_SIZE * 0.5)
-		var wx := origin.x + lx
-		var wz := origin.z + lz
-		var h := height_at(wx, wz)
-		if h < WATER_LEVEL + 3.0 or h > 40.0 or _normal_at(wx, wz).y < 0.85:
-			continue
-		var s := _rng.randf_range(0.8, 1.4)
-		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(s, s, s))
-		trunk_t.append(Transform3D(basis, Vector3(lx, h + s, lz)))
-		trunk_c.append(Color(0.6, 0.42, 0.28))
-		canopy_t.append(Transform3D(basis, Vector3(lx, h + 2.8 * s, lz)))
-		canopy_c.append(_canopy_color())
-
-	for k in ROCK_ATTEMPTS:
-		var lx := _rng.randf_range(-CHUNK_SIZE * 0.5, CHUNK_SIZE * 0.5)
-		var lz := _rng.randf_range(-CHUNK_SIZE * 0.5, CHUNK_SIZE * 0.5)
-		var wx := origin.x + lx
-		var wz := origin.z + lz
-		var h := height_at(wx, wz)
-		if h < WATER_LEVEL + 1.0:
-			continue
-		var r := _rng.randf_range(0.8, 2.2)
-		var basis := Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3(r, r, r))
-		rock_t.append(Transform3D(basis, Vector3(lx, h + 0.2 * r, lz)))
-		rock_c.append(Color(0.7, 0.7, 0.75))
-
-	for k in FLOWER_ATTEMPTS:
-		var lx := _rng.randf_range(-CHUNK_SIZE * 0.5, CHUNK_SIZE * 0.5)
-		var lz := _rng.randf_range(-CHUNK_SIZE * 0.5, CHUNK_SIZE * 0.5)
-		var wx := origin.x + lx
-		var wz := origin.z + lz
-		var h := height_at(wx, wz)
-		if h < WATER_LEVEL + 1.5 or h > 25.0 or _normal_at(wx, wz).y < 0.8:
-			continue
-		flower_t.append(Transform3D(Basis(), Vector3(lx, h + 0.15, lz)))
-		flower_c.append(_flower_color())
-
-	_add_multimesh(chunk, _trunk_mesh, trunk_t, trunk_c)
-	_add_multimesh(chunk, _canopy_mesh, canopy_t, canopy_c)
-	_add_multimesh(chunk, _rock_mesh, rock_t, rock_c)
-	_add_multimesh(chunk, _flower_mesh, flower_t, flower_c)
-
-
-func _add_multimesh(chunk: Node3D, mesh: Mesh, transforms: Array[Transform3D], colors: Array[Color]) -> void:
-	if transforms.is_empty():
+	# Some blocks are open plazas with no building.
+	if _rng.randf() < 0.12:
 		return
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	mm.mesh = mesh
-	mm.instance_count = transforms.size()
-	for k in transforms.size():
-		mm.set_instance_transform(k, transforms[k])
-		mm.set_instance_color(k, colors[k])
 
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	mmi.material_override = _veg_mat
-	chunk.add_child(mmi)
+	var w := BLOCK * _rng.randf_range(0.7, 0.92)
+	var d := BLOCK * _rng.randf_range(0.7, 0.92)
+	var roll := _rng.randf()
+	var h: float
+	if roll < 0.6:
+		h = _rng.randf_range(12.0, 30.0)
+	elif roll < 0.9:
+		h = _rng.randf_range(30.0, 60.0)
+	else:
+		h = _rng.randf_range(60.0, 120.0)
 
+	var slack_x := (BLOCK - w) * 0.5
+	var slack_z := (BLOCK - d) * 0.5
+	var cx := bx + BLOCK * 0.5 + _rng.randf_range(-slack_x, slack_x)
+	var cz := bz + BLOCK * 0.5 + _rng.randf_range(-slack_z, slack_z)
+	_build_building(Vector3(cx, 0.0, cz), Vector3(w, h, d))
 
-func _canopy_color() -> Color:
-	match _rng.randi() % 4:
-		0:
-			return Color(0.45, 0.85, 0.5)
-		1:
-			return Color(0.55, 0.9, 0.45)
-		2:
-			return Color(1.0, 0.72, 0.82)  # cherry blossom
-		_:
-			return Color(0.6, 0.86, 0.95)
+	# Parked car on the street beside the block.
+	if _rng.randf() < 0.5:
+		var car_z := bz + _rng.randf_range(10.0, BLOCK - 10.0)
+		_build_car(Vector3(bx + BLOCK + STREET * 0.5, 0.7, car_z))
 
 
-func _flower_color() -> Color:
-	match _rng.randi() % 3:
-		0:
-			return Color(1.0, 0.95, 0.4)
-		1:
-			return Color(1.0, 0.6, 0.7)
-		_:
-			return Color(0.75, 0.6, 1.0)
+func _build_building(center: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = center
+	add_child(body)
+
+	var half := size * 0.5
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _facade_mats[_rng.randi() % _facade_mats.size()]
+	mi.position = Vector3(0.0, half.y, 0.0)
+	body.add_child(mi)
+	_add_box_collision(body, size, Vector3(0.0, half.y, 0.0))
+
+	# Balconies on taller buildings give something to climb.
+	if size.y > 14.0:
+		var ledge_count := _rng.randi_range(1, 4)
+		for k in ledge_count:
+			_add_ledge(body, size)
+
+
+func _add_ledge(body: StaticBody3D, size: Vector3) -> void:
+	var half := size * 0.5
+	var faces := [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]
+	var n: Vector3 = faces[_rng.randi() % faces.size()]
+	var ledge_size: Vector3
+	if n.x != 0.0:
+		ledge_size = Vector3(1.6, 0.4, 3.2)
+	else:
+		ledge_size = Vector3(3.2, 0.4, 1.6)
+
+	var y := _rng.randf_range(5.0, maxf(size.y - 5.0, 5.5))
+	var pos := Vector3(
+		n.x * (half.x + ledge_size.x * 0.5),
+		y,
+		n.z * (half.z + ledge_size.z * 0.5))
+	if n.x != 0.0:
+		pos.z = _rng.randf_range(-half.z + 2.0, half.z - 2.0)
+	else:
+		pos.x = _rng.randf_range(-half.x + 2.0, half.x - 2.0)
+
+	_add_box_collision(body, ledge_size, pos)
+	var mesh := BoxMesh.new()
+	mesh.size = ledge_size
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _ledge_mat
+	mi.position = pos
+	body.add_child(mi)
+
+
+func _build_car(center: Vector3) -> void:
+	var size := Vector3(1.9, 1.4, 4.2)
+	var body := StaticBody3D.new()
+	body.position = center
+	add_child(body)
+
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = _car_colors[_rng.randi() % _car_colors.size()]
+	mat.roughness = 0.35
+	mat.metallic = 0.2
+
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	body.add_child(mi)
+	_add_box_collision(body, size, Vector3.ZERO)
+
+
+func _add_box_collision(body: Node3D, size: Vector3, pos: Vector3) -> void:
+	var shape := BoxShape3D.new()
+	shape.size = size
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position = pos
+	body.add_child(col)
