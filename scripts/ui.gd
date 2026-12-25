@@ -1,9 +1,10 @@
 extends CanvasLayer
 
-## HUD: hearts, floor and kills, short messages, and a pause menu (MENU button or Esc).
+## HUD: hearts, kills, a context hint for vehicles, short messages, and a pause menu (MENU button or Esc).
 
 var _hearts: HBoxContainer
 var _status: Label
+var _hint: Label
 var _msg: Label
 var _menu: Control
 var _msg_t := 0.0
@@ -26,6 +27,20 @@ func _ready() -> void:
 	_status.position = Vector2(16.0, 50.0)
 	_status.add_theme_font_size_override("font_size", 20)
 	add_child(_status)
+
+	_hint = Label.new()
+	_hint.anchor_left = 0.5
+	_hint.anchor_right = 0.5
+	_hint.anchor_top = 1.0
+	_hint.anchor_bottom = 1.0
+	_hint.offset_left = -150.0
+	_hint.offset_right = 150.0
+	_hint.offset_top = -120.0
+	_hint.offset_bottom = -90.0
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint.add_theme_font_size_override("font_size", 20)
+	_hint.visible = false
+	add_child(_hint)
 
 	_msg = Label.new()
 	_msg.anchor_left = 0.5
@@ -61,7 +76,14 @@ func _process(delta: float) -> void:
 		_shown_hp = _player.hp
 		_rebuild_hearts()
 	if _world:
-		_status.text = "Floor %d    Kills %d" % [_world.depth, _world.kills]
+		_status.text = "Kills %d" % _world.kills
+		var near = null if _player == null or _player.in_vehicle != null else _world.nearest_car(_player.global_position, 2.4)
+		_hint.visible = near != null
+		if _player and _player.in_vehicle != null:
+			_hint.text = "Y: Exit car"
+			_hint.visible = true
+		elif near != null:
+			_hint.text = "Y: Enter car"
 
 	_msg_t = maxf(0.0, _msg_t - delta)
 	_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)

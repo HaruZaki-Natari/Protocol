@@ -1,89 +1,143 @@
 extends Node3D
 
-## Top-down roguelike floor. The world is real 3D geometry (textured floor and walls),
-## the camera looks down from an angle, and characters are pixel sprites that face the camera.
-## Clear the way to the glowing exit to go deeper. Dying sends you back to floor 1.
+## Open world: an endless city made of chunks. Roads run in a grid, blocks have sidewalks,
+## parks and buildings. Chunks are generated from a seed as the player walks, and far ones are freed.
 
 const CELL := 2.0
-const WALL_H := 2.2
-const MAP_W := 44
-const MAP_H := 44
-const TARGET_ROOMS := 8
-const CAM_OFFSET := Vector3(0.0, 20.8, 12.0)
-const CAM_SIZE := 15.0
+const CHUNK := 12          # cells per chunk side
+const BLOCK := 8           # road grid period (cells)
+const LOAD_R := 2          # chunks loaded around the player
+const KEEP_R := 3          # chunks farther than this are freed
+const WORLD_SEED := 1337
+const K_ROAD := 0
+const K_SIDEWALK := 1
+const K_PARK := 2
+const K_BUILDING := 3
 const PLAYER_SCRIPT := preload("res://scripts/player.gd")
-const ENEMY_SCRIPT := preload("res://scripts/enemy.gd")
+const NPC_SCRIPT := preload("res://scripts/npc.gd")
+const CAR_SCRIPT := preload("res://scripts/car.gd")
 
-var depth := 1
 var kills := 0
 var player = null
+var spawn_pos := Vector3(3.0, 0.0, 3.0)
 
-var _rng := RandomNumberGenerator.new()
-var _level: Node3D
 var _camera: Camera3D
-var _grid := PackedByteArray()
-var _w := 0
-var _h := 0
-var _exit_pos := Vector3.ZERO
-var _floor_mat: StandardMaterial3D
-var _wall_mat: StandardMaterial3D
-var _exit_mat: StandardMaterial3D
+var _chunks := {}          # Vector2i -> Node3D
+var _queue: Array = []     # Vector2i waiting to build
 var _shake := 0.0
+var _road_mat: StandardMaterial3D
+var _side_mat: StandardMaterial3D
+var _park_mat: StandardMaterial3D
+var _bld_mat: StandardMaterial3D
 
+
+# ---------- deterministic city layout ----------
+
+static func _h(x: int, y: int, salt: int) -> float:
+	var v: int = (x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)
+	v = (v ^ (v >> 13)) * 1274126177
+	v = v & 0x7fffffff
+	return float(v % 10000) / 10000.0
+
+
+static func kind_at(gx: int, gy: int) -> int:
+	var mx := posmod(gx, BLOCK)
+	var my := posmod(gy, BLOCK)
+	if mx < 2 or my < 2:
+		return K_ROAD
+	var lx := mx - 2
+	var ly := my - 2
+	if lx == 0 or ly == 0 or lx == 5 or ly == 5:
+		return K_SIDEWALK
+	var r := _h(gx, gy, WORLD_SEED)
+	if r < 0.12:
+		return K_PARK
+	return K_BUILDING
+
+
+static func building_height(gx: int, gy: int) -> float:
+	return 1.6 + _h(gx, gy, 7) * 3.4
+
+
+# ---------- lifecycle ----------
 
 func _ready() -> void:
 	InputSetup.ensure()
 	add_to_group("world")
-	_rng.randomize()
 	_setup_env()
-	_floor_mat = _tex_mat("res://art/game/floor.png")
-	_wall_mat = _tex_mat("res://art/game/wall.png")
-	_exit_mat = StandardMaterial3D.new()
-	_exit_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_exit_mat.albedo_color = Color(0.4, 1.0, 1.0)
-	_exit_mat.emission_enabled = true
-	_exit_mat.emission = Color(0.3, 0.9, 1.0)
-	_exit_mat.emission_energy_multiplier = 2.5
+	_road_mat = _tex_mat("res://art/game/road.png", Color(1, 1, 1))
+	_side_mat = _tex_mat("res://art/game/road.png", Color(0.72, 0.7, 0.66))
+	_park_mat = _tex_mat("res://art/game/road.png", Color(0.3, 0.62, 0.28))
+	_bld_mat = _tex_mat("res://art/game/building.png", Color(1, 1, 1))
 
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	_camera.size = CAM_SIZE
+	_camera.size = 15.0
 	_camera.rotation_degrees = Vector3(-60.0, 0.0, 0.0)
 	add_child(_camera)
 	_camera.current = true
 
-	_level = Node3D.new()
-	add_child(_level)
 	player = PLAYER_SCRIPT.new()
 	add_child(player)
-	_build_floor()
-	call_deferred("_show", "Floor 1")
+	player.place_at(spawn_pos)
+	_camera.global_position = spawn_pos + Vector3(0.0, 20.8, 12.0)
+
+	for dy in range(-1, 2):
+		for dx in range(-1, 2):
+			_load_chunk(_chunk_of(spawn_pos) + Vector2i(dx, dy))
+	for dy in range(-LOAD_R, LOAD_R + 1):
+		for dx in range(-LOAD_R, LOAD_R + 1):
+			_request(_chunk_of(spawn_pos) + Vector2i(dx, dy))
 
 
 func _process(delta: float) -> void:
 	if player == null:
 		return
-	var p: Vector3 = player.global_position
-	_camera.global_position = _camera.global_position.lerp(p + CAM_OFFSET, minf(1.0, delta * 6.0))
+	var pc := _chunk_of(player.global_position)
+	for dy in range(-LOAD_R, LOAD_R + 1):
+		for dx in range(-LOAD_R, LOAD_R + 1):
+			_request(pc + Vector2i(dx, dy))
+	# Build at most one queued chunk per frame to avoid hitches.
+	if not _queue.is_empty():
+		var c: Vector2i = _queue.pop_front()
+		if not _chunks.has(c):
+			_load_chunk(c)
+	for c in _chunks.keys():
+		if maxi(absi(c.x - pc.x), absi(c.y - pc.y)) > KEEP_R:
+			_chunks[c].queue_free()
+			_chunks.erase(c)
+
+	var target: Vector3 = player.global_position + Vector3(0.0, 20.8, 12.0)
+	_camera.global_position = _camera.global_position.lerp(target, minf(1.0, delta * 6.0))
 	_shake = maxf(0.0, _shake - delta * 2.0)
 	_camera.h_offset = randf_range(-1.0, 1.0) * _shake * 0.25
 	_camera.v_offset = randf_range(-1.0, 1.0) * _shake * 0.25
-	if Vector2(p.x - _exit_pos.x, p.z - _exit_pos.z).length() < 1.3:
-		next_floor()
 
 
-## Used by projectiles and other spawned effects so they share the level's lifetime.
-func add_to_level(n: Node) -> void:
-	_level.add_child(n)
+func _chunk_of(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x / (CHUNK * CELL)), floori(p.z / (CHUNK * CELL)))
 
 
-## True when the point is inside a wall or outside the map. Projectiles use this.
+func _request(c: Vector2i) -> void:
+	if not _chunks.has(c) and not _queue.has(c):
+		_queue.append(c)
+
+
+func _load_chunk(c: Vector2i) -> void:
+	if _chunks.has(c):
+		return
+	_chunks[c] = _build_chunk(c)
+
+
+# ---------- queries used by other scripts ----------
+
+## True when the point is inside a building. Projectiles use this.
 func is_solid_at(p: Vector3) -> bool:
-	var cx := int(floor(p.x / CELL))
-	var cy := int(floor(p.z / CELL))
-	if cx < 0 or cy < 0 or cx >= _w or cy >= _h:
-		return true
-	return _grid[cy * _w + cx] == 0
+	return kind_at(floori(p.x / CELL), floori(p.z / CELL)) == K_BUILDING
+
+
+func add_to_level(n: Node) -> void:
+	add_child(n)
 
 
 func shake(amount: float) -> void:
@@ -94,33 +148,162 @@ func on_kill() -> void:
 	kills += 1
 
 
-func next_floor() -> void:
-	depth += 1
-	player.heal(1)
-	_build_floor()
-	_show("Floor %d" % depth)
+func nearest_car(pos: Vector3, max_dist: float) -> Node3D:
+	var best: Node3D = null
+	var best_d := max_dist
+	for c in get_tree().get_nodes_in_group("car"):
+		if c.occupied:
+			continue
+		var d: float = c.global_position.distance_to(pos)
+		if d < best_d:
+			best_d = d
+			best = c
+	return best
+
+
+func enter_car(car: Node3D) -> void:
+	car.reparent(self, true)
+	car.occupied = true
+	player.in_vehicle = car
+
+
+func exit_car() -> void:
+	var car = player.in_vehicle
+	if car == null:
+		return
+	car.occupied = false
+	player.in_vehicle = null
+	for off in [Vector3(2.0, 0, 0), Vector3(-2.0, 0, 0), Vector3(0, 0, 2.0), Vector3(0, 0, -2.0)]:
+		var p: Vector3 = car.global_position + off
+		if not is_solid_at(p):
+			player.place_at(p)
+			return
+	player.place_at(car.global_position)
 
 
 func on_player_dead() -> void:
-	depth = 1
-	kills = 0
 	player.reset_for_new_run()
-	_build_floor()
-	_show("You fell. Back to floor 1.")
-
-
-func _show(text: String) -> void:
+	player.place_at(spawn_pos)
 	var ui = get_tree().get_first_node_in_group("ui")
 	if ui:
-		ui.show_message(text)
+		ui.show_message("You were knocked out.")
+
+
+# ---------- chunk building ----------
+
+func _build_chunk(c: Vector2i) -> Node3D:
+	var root := Node3D.new()
+	add_child(root)
+	var mesh := ArrayMesh.new()
+	var st_road := SurfaceTool.new()
+	var st_side := SurfaceTool.new()
+	var st_park := SurfaceTool.new()
+	var st_bld := SurfaceTool.new()
+	for s in [st_road, st_side, st_park, st_bld]:
+		s.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var counts := [0, 0, 0, 0]
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	var spawns := []
+
+	for ly in CHUNK:
+		for lx in CHUNK:
+			var gx := c.x * CHUNK + lx
+			var gy := c.y * CHUNK + ly
+			var k := kind_at(gx, gy)
+			var x0 := gx * CELL
+			var z0 := gy * CELL
+			var seed_r := _h(gx, gy, 11)
+			match k:
+				K_ROAD:
+					_flat(st_road, x0, z0, 0.0)
+					counts[0] += 1
+					if seed_r < 0.05 and posmod(gx, BLOCK) != 0 and posmod(gy, BLOCK) != 0 and posmod(gx, BLOCK) != 1 and posmod(gy, BLOCK) != 1:
+						spawns.append([CAR_SCRIPT, Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)])
+				K_SIDEWALK:
+					_flat(st_side, x0, z0, 0.0)
+					counts[1] += 1
+					if seed_r < 0.06:
+						spawns.append([NPC_SCRIPT, Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)])
+				K_PARK:
+					_flat(st_park, x0, z0, 0.0)
+					counts[2] += 1
+				K_BUILDING:
+					_flat(st_road, x0, z0, 0.0)
+					counts[0] += 1
+					var h := building_height(gx, gy)
+					_box(st_bld, x0, z0, h)
+					counts[3] += 1
+					var shape := BoxShape3D.new()
+					shape.size = Vector3(CELL, h, CELL)
+					var col := CollisionShape3D.new()
+					col.shape = shape
+					col.position = Vector3(x0 + CELL * 0.5, h * 0.5, z0 + CELL * 0.5)
+					body.add_child(col)
+
+	var mats := [_road_mat, _side_mat, _park_mat, _bld_mat]
+	var sts := [st_road, st_side, st_park, st_bld]
+	for i in 4:
+		if counts[i] > 0:
+			sts[i].set_material(mats[i])
+			sts[i].commit(mesh)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	root.add_child(mi)
+
+	for sp in spawns:
+		var node = sp[0].new()
+		if sp[0] == NPC_SCRIPT:
+			node.hostile = _h(int(sp[1].x), int(sp[1].z), 23) < 0.2
+			node.target = player
+		root.add_child(node)
+		node.global_position = sp[1]
+	return root
+
+
+func _flat(st: SurfaceTool, x0: float, z0: float, y: float) -> void:
+	var x1 := x0 + CELL
+	var z1 := z0 + CELL
+	_tri(st, Vector3(x0, y, z0), Vector3(x1, y, z0), Vector3(x1, y, z1), Vector3(x0, y, z1), Vector3.UP, 1.0)
+
+
+func _box(st: SurfaceTool, x0: float, z0: float, h: float) -> void:
+	var x1 := x0 + CELL
+	var z1 := z0 + CELL
+	var v := h / CELL
+	_tri(st, Vector3(x0, h, z0), Vector3(x1, h, z0), Vector3(x1, h, z1), Vector3(x0, h, z1), Vector3.UP, 1.0)
+	_tri(st, Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x1, h, z0), Vector3(x0, h, z0), Vector3(0, 0, -1), v)
+	_tri(st, Vector3(x1, 0, z1), Vector3(x0, 0, z1), Vector3(x0, h, z1), Vector3(x1, h, z1), Vector3(0, 0, 1), v)
+	_tri(st, Vector3(x0, 0, z1), Vector3(x0, 0, z0), Vector3(x0, h, z0), Vector3(x0, h, z1), Vector3(-1, 0, 0), v)
+	_tri(st, Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(x1, h, z1), Vector3(x1, h, z0), Vector3(1, 0, 0), v)
+
+
+func _tri(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n: Vector3, vscale: float) -> void:
+	var pts := [p0, p1, p2, p3]
+	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, vscale), Vector2(0, vscale)]
+	for i in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(n)
+		st.set_uv(uvs[i])
+		st.add_vertex(pts[i])
+
+
+func _tex_mat(path: String, tint: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(path) as Texture2D
+	m.albedo_color = tint
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.texture_repeat = true
+	m.roughness = 1.0
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
 
 
 func _setup_env() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.05, 0.05, 0.08)
+	env.background_color = Color(0.4, 0.6, 0.85)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.6, 0.6, 0.7)
+	env.ambient_light_color = Color(0.7, 0.72, 0.8)
 	env.ambient_light_energy = 0.9
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -128,164 +311,5 @@ func _setup_env() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-60.0, 30.0, 0.0)
 	sun.light_energy = 0.7
-	sun.light_color = Color(1.0, 0.92, 0.8)
+	sun.light_color = Color(1.0, 0.95, 0.85)
 	add_child(sun)
-
-
-func _tex_mat(path: String) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = load(path) as Texture2D
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	m.roughness = 1.0
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return m
-
-
-func _build_floor() -> void:
-	for c in _level.get_children():
-		c.queue_free()
-	var d: Dictionary = Dungeon.generate(_rng, MAP_W, MAP_H, TARGET_ROOMS + mini(depth, 4))
-	_grid = d["grid"]
-	_w = d["w"]
-	_h = d["h"]
-
-	var mi := MeshInstance3D.new()
-	mi.mesh = _build_mesh()
-	_level.add_child(mi)
-	_build_collision()
-
-	_exit_pos = _cell_center(d["exit"])
-	_build_exit()
-	_spawn_enemies(d["rooms"])
-
-	player.place_at(_cell_center(d["start"]))
-	_camera.global_position = player.global_position + CAM_OFFSET
-
-
-func _cell_center(c: Vector2i) -> Vector3:
-	return Vector3(c.x * CELL + CELL * 0.5, 0.0, c.y * CELL + CELL * 0.5)
-
-
-func _is_floor(x: int, y: int) -> bool:
-	if x < 0 or y < 0 or x >= _w or y >= _h:
-		return false
-	return _grid[y * _w + x] == 1
-
-
-func _has_floor_neighbour(x: int, y: int) -> bool:
-	return _is_floor(x - 1, y) or _is_floor(x + 1, y) or _is_floor(x, y - 1) or _is_floor(x, y + 1)
-
-
-## One mesh with two surfaces (floor and walls) so the whole level is a single draw call per material.
-func _build_mesh() -> ArrayMesh:
-	var mesh := ArrayMesh.new()
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for y in _h:
-		for x in _w:
-			if _is_floor(x, y):
-				_floor_quad(st, x, y)
-	st.set_material(_floor_mat)
-	st.commit(mesh)
-
-	st = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for y in _h:
-		for x in _w:
-			if not _is_floor(x, y) and _has_floor_neighbour(x, y):
-				_wall_cell(st, x, y)
-	st.set_material(_wall_mat)
-	st.commit(mesh)
-	return mesh
-
-
-func _floor_quad(st: SurfaceTool, x: int, y: int) -> void:
-	var x0 := x * CELL
-	var z0 := y * CELL
-	var x1 := x0 + CELL
-	var z1 := z0 + CELL
-	_quad(st, Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), Vector3(x0, 0.0, z1), Vector3.UP)
-
-
-func _wall_cell(st: SurfaceTool, x: int, y: int) -> void:
-	var x0 := x * CELL
-	var x1 := x0 + CELL
-	var z0 := y * CELL
-	var z1 := z0 + CELL
-	var top := WALL_H
-	_quad(st, Vector3(x0, top, z0), Vector3(x1, top, z0), Vector3(x1, top, z1), Vector3(x0, top, z1), Vector3.UP)
-	if _is_floor(x, y - 1):
-		_quad(st, Vector3(x0, 0.0, z0), Vector3(x1, 0.0, z0), Vector3(x1, top, z0), Vector3(x0, top, z0), Vector3(0, 0, -1))
-	if _is_floor(x, y + 1):
-		_quad(st, Vector3(x1, 0.0, z1), Vector3(x0, 0.0, z1), Vector3(x0, top, z1), Vector3(x1, top, z1), Vector3(0, 0, 1))
-	if _is_floor(x - 1, y):
-		_quad(st, Vector3(x0, 0.0, z1), Vector3(x0, 0.0, z0), Vector3(x0, top, z0), Vector3(x0, top, z1), Vector3(-1, 0, 0))
-	if _is_floor(x + 1, y):
-		_quad(st, Vector3(x1, 0.0, z0), Vector3(x1, 0.0, z1), Vector3(x1, top, z1), Vector3(x1, top, z0), Vector3(1, 0, 0))
-
-
-func _quad(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n: Vector3) -> void:
-	var pts := [p0, p1, p2, p3]
-	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-	for i in [0, 1, 2, 0, 2, 3]:
-		st.set_normal(n)
-		st.set_uv(uvs[i])
-		st.add_vertex(pts[i])
-
-
-## Solid rock is merged into one box per horizontal run, so collision stays cheap.
-func _build_collision() -> void:
-	var body := StaticBody3D.new()
-	_level.add_child(body)
-	for y in _h:
-		var run_start := -1
-		for x in range(_w + 1):
-			var solid := x < _w and not _is_floor(x, y)
-			if solid and run_start < 0:
-				run_start = x
-			elif not solid and run_start >= 0:
-				_add_box(body, run_start, x - 1, y)
-				run_start = -1
-
-
-func _add_box(body: StaticBody3D, x0: int, x1: int, y: int) -> void:
-	var n := x1 - x0 + 1
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(n * CELL, WALL_H, CELL)
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	col.position = Vector3((x0 + x1 + 1) * 0.5 * CELL, WALL_H * 0.5, y * CELL + CELL * 0.5)
-	body.add_child(col)
-
-
-func _build_exit() -> void:
-	var m := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 1.1
-	cyl.bottom_radius = 1.1
-	cyl.height = 0.06
-	m.mesh = cyl
-	m.material_override = _exit_mat
-	m.position = _exit_pos + Vector3(0.0, 0.03, 0.0)
-	_level.add_child(m)
-	var light := OmniLight3D.new()
-	light.light_color = Color(0.4, 1.0, 1.0)
-	light.omni_range = 4.0
-	light.light_energy = 1.2
-	light.position = _exit_pos + Vector3(0.0, 1.2, 0.0)
-	_level.add_child(light)
-
-
-func _spawn_enemies(rooms: Array) -> void:
-	for i in range(1, rooms.size()):
-		var r: Rect2i = rooms[i]
-		var count := mini(1 + _rng.randi_range(0, 1) + depth / 3, 5)
-		for k in count:
-			var cx := r.position.x + 1 + _rng.randi_range(0, r.size.x - 3)
-			var cy := r.position.y + 1 + _rng.randi_range(0, r.size.y - 3)
-			if not _is_floor(cx, cy):
-				continue
-			var e = ENEMY_SCRIPT.new()
-			_level.add_child(e)
-			e.global_position = _cell_center(Vector2i(cx, cy))
-			e.target = player

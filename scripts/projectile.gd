@@ -32,10 +32,11 @@ func _process(delta: float) -> void:
 	if _life <= 0.0 or (world and world.is_solid_at(global_position)):
 		queue_free()
 		return
-	for e in get_tree().get_nodes_in_group("enemy"):
+	for e in get_tree().get_nodes_in_group("hittable"):
 		var d: Vector3 = e.global_position - global_position
 		d.y = 0.0
 		if d.length() < HIT_RADIUS:
+			Vfx.sparks(get_parent(), global_position)
 			e.take_damage(1, global_position - dir)
 			queue_free()
 			return

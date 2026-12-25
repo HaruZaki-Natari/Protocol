@@ -1,11 +1,11 @@
 extends CharacterBody3D
 
-## The hero. Left stick (or WASD) moves, A or left mouse fires, RB slashes, X dashes.
-## Dashing gives a short window of invulnerability.
+## The hero, on foot or in a car. Left stick / WASD move, A or mouse fire, RB slash,
+## X dash, Y get in or out of a nearby car. Walking leaves dust puffs.
 
 const SPEED_WALK := 3.0
-const SPEED_RUN := 6.5
-const DASH_SPEED := 15.0
+const SPEED_RUN := 6.0
+const DASH_SPEED := 14.0
 const DASH_TIME := 0.2
 const DASH_COOLDOWN := 0.7
 const FIRE_COOLDOWN := 0.26
@@ -13,10 +13,12 @@ const MELEE_COOLDOWN := 0.42
 const MAX_HP := 5
 const INVULN_TIME := 0.8
 const DEADZONE := 0.12
+const ENTER_DIST := 2.4
 const PROJECTILE_SCRIPT := preload("res://scripts/projectile.gd")
 
 var hp := MAX_HP
 var facing := Vector3(0.0, 0.0, -1.0)
+var in_vehicle = null
 
 var _dash_t := 0.0
 var _dash_cd := 0.0
@@ -24,7 +26,9 @@ var _fire_cd := 0.0
 var _melee_cd := 0.0
 var _inv_t := 0.0
 var _knock := Vector3.ZERO
+var _dust_t := 0.0
 var _sprite: Sprite3D
+var _col: CollisionShape3D
 var _world = null
 var _touch = null
 var _anim := 0.0
@@ -36,10 +40,10 @@ func _ready() -> void:
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.35
 	shape.height = 1.0
-	var col := CollisionShape3D.new()
-	col.shape = shape
-	col.position.y = 0.5
-	add_child(col)
+	_col = CollisionShape3D.new()
+	_col.shape = shape
+	_col.position.y = 0.5
+	add_child(_col)
 
 	_sprite = Sprite3D.new()
 	_sprite.texture = load("res://art/game/hero.png") as Texture2D
@@ -64,10 +68,6 @@ func max_hp() -> int:
 	return MAX_HP
 
 
-func heal(n: int) -> void:
-	hp = mini(MAX_HP, hp + n)
-
-
 func reset_for_new_run() -> void:
 	hp = MAX_HP
 	_inv_t = 0.0
@@ -85,6 +85,7 @@ func hurt(amount: int, from: Vector3) -> void:
 	away.y = 0.0
 	if away.length() > 0.01:
 		_knock = away.normalized() * 6.0
+	Vfx.blood(get_parent(), global_position + Vector3(0, 0.9, 0))
 	Sfx.play_at(get_tree().root, "hurt", global_position, 0.05, -2.0)
 	if _world:
 		_world.shake(0.4)
@@ -94,6 +95,14 @@ func hurt(amount: int, from: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	_tick(delta)
+	if Input.is_action_just_pressed("btn_y"):
+		_toggle_vehicle()
+	if in_vehicle != null:
+		global_position = in_vehicle.global_position
+		_sprite.visible = false
+		return
+	_sprite.visible = true
+
 	var inp := _input_vec()
 	var mag := clampf(inp.length(), 0.0, 1.0)
 	var dir := Vector3(inp.x, 0.0, -inp.y)
@@ -117,11 +126,28 @@ func _physics_process(delta: float) -> void:
 	_knock = _knock.lerp(Vector3.ZERO, minf(1.0, delta * 8.0))
 	move_and_slide()
 
+	var moving := Vector2(velocity.x, velocity.z).length() > 2.0
+	_dust_t -= delta
+	if moving and _dust_t <= 0.0:
+		_dust_t = 0.2
+		Vfx.dust(get_parent(), global_position)
+
 	if (Input.is_action_pressed("btn_a") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)) and _fire_cd <= 0.0:
 		_fire()
 	if Input.is_action_just_pressed("btn_rb") and _melee_cd <= 0.0:
 		_melee()
 	_update_sprite()
+
+
+func _toggle_vehicle() -> void:
+	if _world == null:
+		return
+	if in_vehicle != null:
+		_world.exit_car()
+		return
+	var car = _world.nearest_car(global_position, ENTER_DIST)
+	if car != null:
+		_world.enter_car(car)
 
 
 func _tick(delta: float) -> void:
@@ -158,7 +184,7 @@ func _fire() -> void:
 
 func _melee() -> void:
 	_melee_cd = MELEE_COOLDOWN
-	for e in get_tree().get_nodes_in_group("enemy"):
+	for e in get_tree().get_nodes_in_group("hittable"):
 		var to: Vector3 = e.global_position - global_position
 		to.y = 0.0
 		var dist := to.length()
@@ -190,6 +216,9 @@ func _melee() -> void:
 func _update_sprite() -> void:
 	var moving := Vector2(velocity.x, velocity.z).length() > 0.5
 	var bob := absf(sin(_anim * 12.0)) * 0.06 if moving else sin(_anim * 2.0) * 0.02
+	# Squash on each step gives a cheap walk animation.
+	var squash := 1.0 + (absf(sin(_anim * 12.0)) * 0.06 if moving else 0.0)
 	_sprite.position.y = 0.8 + bob
+	_sprite.scale = Vector3(1.0 / squash, squash, 1.0)
 	_sprite.flip_h = facing.x < 0.0
 	_sprite.visible = _inv_t <= 0.0 or int(_inv_t * 12.0) % 2 == 0
