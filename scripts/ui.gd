@@ -9,6 +9,10 @@ extends CanvasLayer
 var _bars: Control
 var _menu_ov: Control
 var _settings_ov: Control
+var _mini: Control
+var _mini_t := 0.0
+const MINI_SIZE := 170.0
+const MINI_RANGE := 110.0   # world units shown from the centre to the edge
 var _map_ov: Control
 var _map_view: Control
 var _distance_slider: HSlider
@@ -31,6 +35,14 @@ func _ready() -> void:
 	_bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bars)
 	_bars.draw.connect(_draw_bars.bind(_bars))
+
+	_mini = Control.new()
+	_mini.position = Vector2(16.0, 120.0)
+	_mini.custom_minimum_size = Vector2(MINI_SIZE, MINI_SIZE)
+	_mini.size = Vector2(MINI_SIZE, MINI_SIZE)
+	_mini.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mini.draw.connect(_draw_mini.bind(_mini))
+	add_child(_mini)
 
 	_menu_ov = _overlay()
 	_add_title(_menu_ov, "PROTOCOL")
@@ -66,7 +78,7 @@ func _ready() -> void:
 	_add_button(_map_ov, "Close", _close)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _player == null:
 		_player = get_tree().get_first_node_in_group("player")
 
@@ -82,6 +94,11 @@ func _process(_delta: float) -> void:
 			_show("map")
 
 	_bars.queue_redraw()
+	_mini.visible = _open == "" and _player != null
+	_mini_t -= delta
+	if _mini_t <= 0.0:
+		_mini_t = 0.1
+		_mini.queue_redraw()
 	if _open == "map":
 		_map_view.queue_redraw()
 
@@ -258,3 +275,74 @@ func _draw_map(ctrl: Control) -> void:
 		var yaw: float = _player.rig.rotation.y
 		var dir := Vector2(-sin(yaw), -cos(yaw))
 		ctrl.draw_line(pos, pos + dir * 16.0, yellow, 3.0)
+
+
+## Minimap: rotates so the way the player faces is always up. Shows buildings,
+## parks, circuit rings, cars and the player.
+func _draw_mini(ctrl: Control) -> void:
+	ctrl.draw_rect(Rect2(Vector2.ZERO, ctrl.size), Color(0.05, 0.07, 0.09, 0.7))
+	ctrl.draw_rect(Rect2(Vector2.ZERO, ctrl.size), Color(1, 1, 1, 0.35), false, 2.0)
+	var world := get_tree().get_first_node_in_group("world")
+	if world == null or _player == null:
+		return
+	var centre: Vector3 = _player.global_position
+	var yaw: float = _player.rig.rotation.y
+	var fwd := Vector2(-sin(yaw), -cos(yaw))
+	var right := Vector2(cos(yaw), -sin(yaw))
+	var half := ctrl.size * 0.5
+	var sc := half.x / MINI_RANGE
+
+	# Maps a world (x, z) point to minimap pixels.
+	var to_mini := func(wx: float, wz: float) -> Vector2:
+		var d := Vector2(wx - centre.x, wz - centre.z)
+		return half + Vector2(d.dot(right), -d.dot(fwd)) * sc
+
+	var park_col := Color(0.3, 0.55, 0.3)
+	for park in world.get_parks():
+		var r: Rect2 = park
+		if _near_rect(r, centre, MINI_RANGE):
+			ctrl.draw_colored_polygon(_rect_poly(r, to_mini), park_col)
+
+	var zone_colors := [Color(0.85, 0.88, 0.95), Color(0.6, 0.66, 0.74), Color(0.7, 0.62, 0.5), Color(0.4, 0.41, 0.44)]
+	for b in world.get_footprints():
+		var r: Rect2 = b["rect"]
+		if not _near_rect(r, centre, MINI_RANGE):
+			continue
+		var zone: int = b["zone"]
+		ctrl.draw_colored_polygon(_rect_poly(r, to_mini), zone_colors[zone])
+
+	var cps: Array[Vector3] = world.get_checkpoints()
+	var next: int = world.get_next_checkpoint()
+	for i in cps.size():
+		var cp: Vector3 = cps[i]
+		if Vector2(cp.x - centre.x, cp.z - centre.z).length() > MINI_RANGE:
+			continue
+		var c := Color(1.0, 0.85, 0.2) if i == next else Color(0.2, 0.9, 1.0)
+		ctrl.draw_arc(to_mini.call(cp.x, cp.z), 5.0, 0.0, TAU, 12, c, 2.0)
+
+	for car in world.get_cars():
+		var cp3: Vector3 = car.global_position
+		if Vector2(cp3.x - centre.x, cp3.z - centre.z).length() > MINI_RANGE:
+			continue
+		ctrl.draw_circle(to_mini.call(cp3.x, cp3.z), 2.5, car.kind_color())
+
+	var lm: Vector3 = world.get_landmark()
+	if Vector2(lm.x - centre.x, lm.z - centre.z).length() < MINI_RANGE:
+		ctrl.draw_circle(to_mini.call(lm.x, lm.z), 3.5, Color(1.0, 0.25, 0.25))
+
+	# Player arrow sits at the centre, pointing up (the map turns around it).
+	var yellow := Color(1.0, 0.85, 0.2)
+	ctrl.draw_colored_polygon(PackedVector2Array([half + Vector2(0, -9), half + Vector2(6, 6), half + Vector2(-6, 6)]), yellow)
+
+
+func _near_rect(r: Rect2, c: Vector3, range_: float) -> bool:
+	var nearest := Vector2(clampf(c.x, r.position.x, r.end.x), clampf(c.z, r.position.y, r.end.y))
+	return nearest.distance_to(Vector2(c.x, c.z)) <= range_
+
+
+func _rect_poly(r: Rect2, to_mini: Callable) -> PackedVector2Array:
+	return PackedVector2Array([
+		to_mini.call(r.position.x, r.position.y),
+		to_mini.call(r.end.x, r.position.y),
+		to_mini.call(r.end.x, r.end.y),
+		to_mini.call(r.position.x, r.end.y)])

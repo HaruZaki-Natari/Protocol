@@ -18,7 +18,7 @@ func _ready() -> void:
 
 ## Spawns one crack decal on the ground. scale_f scales it, big makes a heavier crack.
 func crack(pos: Vector3, normal: Vector3, scale_f: float, big: bool) -> void:
-	var side := (1.5 if big else 0.9) * scale_f
+	var side := (1.6 if big else 0.9) * scale_f
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(side, side)
 
@@ -83,29 +83,61 @@ func dust(pos: Vector3, amount: int, power: float) -> void:
 
 
 func _make_crack_texture() -> ImageTexture:
-	var size := 128
+	# Thin branching fractures radiating from an impact point, with a light dusty rim.
+	var size := 256
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
-	for n in 9:
-		var pos := Vector2(size * 0.5, size * 0.5)
-		var ang := rng.randf() * TAU
-		for step in 40:
-			ang += rng.randf_range(-0.5, 0.5)
-			pos += Vector2(cos(ang), sin(ang)) * rng.randf_range(1.5, 3.0)
-			if pos.x < 0.0 or pos.y < 0.0 or pos.x >= size or pos.y >= size:
-				break
-			_stamp(img, pos, 1 + int(rng.randf() * 1.5))
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
+	var centre := Vector2(size * 0.5, size * 0.5)
+	# Impact hole in the middle.
+	for dy in range(-5, 6):
+		for dx in range(-5, 6):
+			if dx * dx + dy * dy <= 22:
+				img.set_pixel(int(centre.x) + dx, int(centre.y) + dy, Color(0.05, 0.045, 0.04, 0.95))
+	for n in 7:
+		var ang := TAU * float(n) / 7.0 + rng.randf_range(-0.25, 0.25)
+		_branch(img, rng, centre, ang, 70.0 + rng.randf_range(-15.0, 25.0), 1.2, 0)
+	# Soft light rim around the cracks.
+	var rim := img.duplicate()
+	for y in range(1, size - 1):
+		for x in range(1, size - 1):
+			if img.get_pixel(x, y).a > 0.5:
+				continue
+			var near := false
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					if img.get_pixel(x + dx, y + dy).a > 0.5:
+						near = true
+			if near:
+				rim.set_pixel(x, y, Color(0.6, 0.57, 0.52, 0.22))
+	rim.generate_mipmaps()
+	return ImageTexture.create_from_image(rim)
 
 
-func _stamp(img: Image, p: Vector2, r: int) -> void:
-	var col := Color(0.08, 0.07, 0.07, 0.9)
-	for dy in range(-r, r + 1):
-		for dx in range(-r, r + 1):
-			var x := int(p.x) + dx
-			var y := int(p.y) + dy
-			if x >= 0 and y >= 0 and x < img.get_width() and y < img.get_height():
-				img.set_pixel(x, y, col)
+func _branch(img: Image, rng: RandomNumberGenerator, start: Vector2, ang: float, length: float, width: float, depth: int) -> void:
+	var pos := start
+	var steps := int(length)
+	for i in steps:
+		ang += rng.randf_range(-0.2, 0.2)
+		pos += Vector2(cos(ang), sin(ang))
+		if pos.x < 1.0 or pos.y < 1.0 or pos.x >= img.get_width() - 1 or pos.y >= img.get_height() - 1:
+			return
+		_stamp(img, pos, width)
+		if depth < 3 and i > 6 and rng.randf() < 0.03:
+			var side := 1.0 if rng.randf() < 0.5 else -1.0
+			_branch(img, rng, pos, ang + side * rng.randf_range(0.5, 1.0), length * 0.45, width * 0.55, depth + 1)
+
+
+func _stamp(img: Image, p: Vector2, width: float) -> void:
+	var col := Color(0.06, 0.055, 0.05, 0.92)
+	var x := int(round(p.x))
+	var y := int(round(p.y))
+	var w := img.get_width()
+	var h := img.get_height()
+	if x < 0 or y < 0 or x >= w - 1 or y >= h - 1:
+		return
+	img.set_pixel(x, y, col)
+	if width >= 1.0:
+		img.set_pixel(x + 1, y, col)
+		img.set_pixel(x, y + 1, col)

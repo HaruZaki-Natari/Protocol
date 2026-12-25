@@ -17,9 +17,10 @@ const JOG_SPEED := 6.0
 const SPRINT_SPEED := 9.5
 const CHARGE_MOVE_SCALE := 0.35
 const CHARGE_MAX := 0.9
-const JUMP_MIN := 4.2
-const JUMP_MAX := 10.5
-const GRAVITY := 20.0
+const JUMP_MIN := 7.4
+const JUMP_MAX := 15.5
+const GRAVITY := 22.0
+const FALL_GRAVITY_SCALE := 1.35
 const GLIDE_GRAVITY_SCALE := 0.2
 const GLIDE_FALL := 2.4
 const GLIDE_SPEED := 9.0
@@ -67,6 +68,8 @@ var _step_left := true
 var _shake := 0.0
 var _fov_base := 75.0
 var _car = null   # the car being driven, or null on foot
+var _foot_air := [true, true]
+var _foot_cd := [0.0, 0.0]
 
 
 func _ready() -> void:
@@ -202,6 +205,8 @@ func _physics_process(delta: float) -> void:
 		_slide_dir = Vector3(velocity.x, 0.0, velocity.z).normalized()
 		_slide_timer = SLIDE_TIME
 
+	if not on_floor and velocity.y < 0.0 and mode != "glide" and mode != "wall_run" and mode != "climb":
+		velocity.y -= GRAVITY * (FALL_GRAVITY_SCALE - 1.0) * delta
 	var vy_before := velocity.y
 	var mode := "ground" if on_floor else "air"
 	var wall_side := 0.0
@@ -301,7 +306,7 @@ func _physics_process(delta: float) -> void:
 
 	if mode != "climb" and mode != "wall_jump":
 		_face(Vector3(velocity.x, 0.0, velocity.z), delta)
-	_footsteps(on_floor, sprint)
+	_foot_cracks(delta, on_floor, sprint)
 
 	rig.animate(delta, {
 		"mode": mode,
@@ -365,29 +370,26 @@ func _on_land(impact_vy: float) -> void:
 		_fx.crack(hit.position, hit.normal, 1.2 + impact * 0.06, true)
 
 
-## Sprinting on the ground leaves cracks under the feet, alternating left and right.
-func _footsteps(on_floor: bool, sprint: bool) -> void:
+## Cracks come from the real foot that touches the ground, so left and right match the feet.
+## A foot counts as landing when it goes from in the air to within a few cm of the ground.
+func _foot_cracks(delta: float, on_floor: bool, sprint: bool) -> void:
 	var hv := Vector2(velocity.x, velocity.z).length()
-	if on_floor and sprint and hv > CRACK_SPEED:
-		_step_dist += hv * get_physics_process_delta_time()
-		if _step_dist >= STEP_DISTANCE:
-			_step_dist = 0.0
-			_spawn_crack(_step_left)
-			_step_left = not _step_left
-	else:
-		_step_dist = 0.0
-
-
-func _spawn_crack(left: bool) -> void:
-	if _fx == null:
-		return
-	var foot: Node3D = rig.foot_left if left else rig.foot_right
-	var p := foot.global_position
-	var hit := _ray(p + Vector3.UP * 0.5, p + Vector3.DOWN * 0.8)
-	if hit.is_empty():
-		return
-	_fx.crack(hit.position, hit.normal, randf_range(0.8, 1.2), false)
-	_fx.dust(hit.position, 4, 0.4)
+	var feet := [rig.foot_left, rig.foot_right]
+	for i in 2:
+		_foot_cd[i] = maxf(0.0, _foot_cd[i] - delta)
+		var foot: Node3D = feet[i]
+		var p := foot.global_position
+		var hit := _ray(p + Vector3.UP * 0.6, p + Vector3.DOWN * 2.0)
+		var height := 99.0
+		if not hit.is_empty():
+			height = p.y - hit.position.y
+		var contact := height < 0.13
+		if contact and _foot_air[i] and on_floor and sprint and hv > CRACK_SPEED and _foot_cd[i] <= 0.0:
+			_foot_cd[i] = 0.18
+			if _fx != null:
+				_fx.crack(hit.position, hit.normal, randf_range(0.7, 1.0), false)
+				_fx.dust(hit.position, 3, 0.3)
+		_foot_air[i] = not contact
 
 
 func _ray(from: Vector3, to: Vector3) -> Dictionary:
