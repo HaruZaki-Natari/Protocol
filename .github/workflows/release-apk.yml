@@ -80,6 +80,16 @@ jobs:
       - name: Import project
         run: ./godot --headless --import
 
+      - name: Work out APK name
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            VERSION="$GITHUB_REF_NAME"
+          else
+            VERSION="dev-${GITHUB_SHA::7}"
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "APK_NAME=Protocol-$VERSION.apk" >> "$GITHUB_ENV"
+
       - name: Export APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: ${{ runner.temp }}/debug.keystore
@@ -95,10 +105,10 @@ jobs:
             cat "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
           } > export.log 2>&1
           set +e
-          ./godot --headless --verbose --export-debug "Android" build/Protocol-v0.1.apk 2>&1 | tee -a export.log
+          ./godot --headless --verbose --export-debug "Android" "build/$APK_NAME" 2>&1 | tee -a export.log
           STATUS=${PIPESTATUS[0]}
           set -e
-          if [ "$STATUS" -ne 0 ] || [ ! -s build/Protocol-v0.1.apk ]; then
+          if [ "$STATUS" -ne 0 ] || [ ! -s "build/$APK_NAME" ]; then
             DETAIL=$(tail -n 80 export.log | tail -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')
             echo "::error title=Godot export failed (exit $STATUS)::${DETAIL}"
             exit 1
@@ -108,8 +118,8 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Protocol-v0.1-apk
-          path: build/Protocol-v0.1.apk
+          name: Protocol-apk
+          path: build/*.apk
 
   release:
     # Only publish a GitHub Release when a version tag was pushed.
@@ -120,7 +130,7 @@ jobs:
       - name: Download APK
         uses: actions/download-artifact@v4
         with:
-          name: Protocol-v0.1-apk
+          name: Protocol-apk
           path: release
 
       - name: Create GitHub Release
@@ -129,7 +139,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           TAG="${GITHUB_REF_NAME}"
-          gh release create "$TAG" release/Protocol-v0.1.apk \
+          gh release create "$TAG" release/*.apk \
             --title "Protocol $TAG" \
-            --notes "Base Godot build of Protocol ($TAG). Android APK." \
+            --notes "Protocol $TAG - Android APK (debug-signed)." \
             --verify-tag
