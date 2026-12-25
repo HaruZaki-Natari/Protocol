@@ -24,7 +24,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -86,9 +86,23 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
+          set -o pipefail
           mkdir -p build
-          ./godot --headless --export-debug "Android" build/Protocol-v0.1.apk
-          test -s build/Protocol-v0.1.apk
+          {
+            echo "ANDROID_HOME=$ANDROID_HOME JAVA_HOME=$JAVA_HOME"
+            ls "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable" | head -n 20
+            ls "$ANDROID_HOME/build-tools" "$ANDROID_HOME/platforms" 2>&1
+            cat "$HOME/.config/godot/editor_settings-${GODOT_VERSION}.tres"
+          } > export.log 2>&1
+          set +e
+          ./godot --headless --verbose --export-debug "Android" build/Protocol-v0.1.apk 2>&1 | tee -a export.log
+          STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$STATUS" -ne 0 ] || [ ! -s build/Protocol-v0.1.apk ]; then
+            DETAIL=$(tail -n 80 export.log | tail -c 3000 | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=Godot export failed (exit $STATUS)::${DETAIL}"
+            exit 1
+          fi
           ls -la build
 
       - name: Upload APK artifact
