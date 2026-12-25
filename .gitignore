@@ -1,0 +1,10 @@
+# Godot 4 generated files
+.godot/
+*.import
+export_credentials.cfg
+
+# Build output
+build/
+*.apk
+*.aab
+*.keystore
