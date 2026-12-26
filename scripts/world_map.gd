@@ -41,6 +41,14 @@ func setup(w) -> void:
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(dim)
 
+	# Gold frame around the map, like a printed city plan.
+	var frame := Panel.new()
+	frame.add_theme_stylebox_override("panel", _frame_box())
+	frame.position = MAP_RECT.position - Vector2(8.0, 8.0)
+	frame.size = MAP_RECT.size + Vector2(16.0, 16.0)
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(frame)
+
 	var tex := TextureRect.new()
 	tex.texture = ImageTexture.create_from_image(_build_image())
 	tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -58,32 +66,55 @@ func setup(w) -> void:
 	_view.draw.connect(_draw_dots)
 	add_child(_view)
 
+	var kicker := Label.new()
+	kicker.text = "CITY PLAN"
+	kicker.position = Vector2(407.0, 0.0)
+	kicker.add_theme_font_size_override("font_size", 14)
+	kicker.add_theme_color_override("font_color", UIStyle.GOLD)
+	add_child(kicker)
 	var title := Label.new()
 	title.text = "CITY MAP"
-	title.position = Vector2(407.0, 0.0)
-	title.add_theme_font_size_override("font_size", 22)
+	title.position = Vector2(407.0, 14.0)
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.6))
+	title.add_theme_constant_override("shadow_offset_x", 2)
+	title.add_theme_constant_override("shadow_offset_y", 3)
 	add_child(title)
 
+	# Legend card: each district with its colour chip, then the marker key.
+	var card := PanelContainer.new()
+	card.add_theme_stylebox_override("panel", UIStyle.panel_box(14))
+	card.position = Vector2(892.0, 120.0)
+	add_child(card)
 	var legend := VBoxContainer.new()
-	legend.position = Vector2(900.0, 120.0)
 	legend.add_theme_constant_override("separation", 10)
-	add_child(legend)
+	card.add_child(legend)
+	var head := Label.new()
+	head.text = "DISTRICTS"
+	head.add_theme_font_size_override("font_size", 13)
+	head.add_theme_color_override("font_color", UIStyle.GOLD)
+	legend.add_child(head)
 	for i in ZONE_NAMES.size():
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		legend.add_child(row)
+		var chip := ColorRect.new()
+		chip.color = ZONE_COLORS[i]
+		chip.custom_minimum_size = Vector2(14.0, 14.0)
+		row.add_child(chip)
 		var l := Label.new()
-		l.text = "■ " + ZONE_NAMES[i]
+		l.text = ZONE_NAMES[i]
 		l.add_theme_font_size_override("font_size", 16)
 		l.add_theme_color_override("font_color", ZONE_COLORS[i].lightened(0.25))
-		legend.add_child(l)
+		row.add_child(l)
 	var key := Label.new()
-	key.text = "◆ shops (their own colour)\n● you   ○ job marker"
+	key.text = "◆ shops in their colour\n● you    ◻ bank\n○ job marker"
 	key.add_theme_font_size_override("font_size", 14)
 	key.add_theme_color_override("font_color", Color(0.8, 0.8, 0.84))
 	legend.add_child(key)
 
-	var close := Button.new()
-	close.text = "CLOSE"
-	close.custom_minimum_size = Vector2(200.0, 48.0)
-	close.position = Vector2(SCREEN_W * 0.5 - 100.0, 656.0)
+	var close := UIStyle.button("CLOSE", 22, Vector2(220.0, 56.0))
+	close.position = Vector2(SCREEN_W * 0.5 - 110.0, 652.0)
 	close.pressed.connect(_close)
 	add_child(close)
 
@@ -129,8 +160,10 @@ func _draw_dots() -> void:
 		var mq: Vector2 = to_view.call(world.missions.current["pos"])
 		_view.draw_arc(mq, 6.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.3), 2.0)
 	var pq: Vector2 = to_view.call(world.player.global_position)
+	# The hero's marker pulses so it is easy to find on the plan.
+	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
 	_view.draw_circle(pq, 5.0, Color.WHITE)
-	_view.draw_arc(pq, 9.0, 0.0, TAU, 24, Color(1, 1, 1, 0.5), 2.0)
+	_view.draw_arc(pq, 9.0 + pulse * 6.0, 0.0, TAU, 24, Color(1, 1, 1, 0.75 - pulse * 0.5), 2.0)
 
 
 func _process(_delta: float) -> void:
@@ -150,3 +183,14 @@ func _close() -> void:
 	_open = false
 	visible = false
 	get_tree().paused = false
+
+
+func _frame_box() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.07, 0.1, 0.96)
+	sb.border_color = UIStyle.GOLD
+	sb.set_border_width_all(3)
+	sb.set_corner_radius_all(6)
+	sb.shadow_color = Color(0.0, 0.0, 0.0, 0.6)
+	sb.shadow_size = 16
+	return sb
