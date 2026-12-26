@@ -54,14 +54,11 @@ jobs:
           mkdir -p "$TEMPLATE_DIR"
           mv tpz_extract/templates/* "$TEMPLATE_DIR/"
 
-      - name: Create debug keystore
+      - name: Prepare debug keystore
+        # One fixed signing key for every build, so each new APK installs over the previous one.
+        # The key is committed as signing/protocol-debug.p12 (password "android", alias androiddebugkey).
         run: |
-          keytool -genkeypair -v \
-            -keystore "$RUNNER_TEMP/debug.keystore" \
-            -storepass android -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          cp signing/protocol-debug.p12 "$RUNNER_TEMP/debug.keystore"
 
       - name: Configure Godot Android paths
         run: |
