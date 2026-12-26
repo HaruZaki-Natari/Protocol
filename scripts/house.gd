@@ -102,11 +102,11 @@ func setup(cx: int, cy: int, w) -> void:
 						side_cols[k] = []
 					side_cols[k].append(col)
 		# Interior walls block too, so rooms feel like rooms.
-		for w in walls:
-			var x0c := (float(w[0]) - 1.0) * S
-			var z0c := (float(w[1]) - 1.0) * S
-			var x1c := (float(w[2]) - 1.0) * S
-			var z1c := (float(w[3]) - 1.0) * S
+		for wl in walls:
+			var x0c := (float(wl[0]) - 1.0) * S
+			var z0c := (float(wl[1]) - 1.0) * S
+			var x1c := (float(wl[2]) - 1.0) * S
+			var z1c := (float(wl[3]) - 1.0) * S
 			var box := {"pos": Vector3((x0c + x1c) * 0.5, f * FH + FH * 0.5, (z0c + z1c) * 0.5),
 				"size": Vector3(maxf(0.05, x1c - x0c), FH, maxf(0.05, z1c - z0c))}
 			cols.append(_box_shape(body, box))
