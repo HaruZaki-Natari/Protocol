@@ -13,6 +13,8 @@ const WG := preload("res://scripts/world_gen.gd")
 const SAVE := preload("res://scripts/save_system.gd")
 const HUD := preload("res://scripts/hud.gd")
 const PAUSE := preload("res://scripts/pause_menu.gd")
+const SHOPS := preload("res://scripts/shops.gd")
+const SHOP_MENU := preload("res://scripts/shop_menu.gd")
 
 const TILE := 32
 const HERO_SPEED := 170.0
@@ -82,6 +84,8 @@ var camera: Camera2D
 var hud = null
 var pause = null
 var _autosave_t := 0.0
+var shop_ui = null
+var shop_open := false
 
 
 ## params: new-game choice {seed, size, class}. save: a saved game (wins over params when present).
@@ -142,6 +146,14 @@ func setup(params: Dictionary, save: Dictionary, slot_id: int) -> void:
 	pause.title_requested.connect(_leave)
 	pause_layer.add_child(pause)
 	pause.visible = false
+
+	var shop_layer := CanvasLayer.new()
+	shop_layer.layer = 19
+	add_child(shop_layer)
+	shop_ui = SHOP_MENU.new()
+	shop_ui.game = self
+	shop_ui.closed.connect(_close_shop)
+	shop_layer.add_child(shop_ui)
 
 	_show_msg(LOC.t("hint_move"), 4.0)
 
@@ -313,6 +325,9 @@ func near_target() -> Dictionary:
 				continue
 			var d: int = w.decor_at(x, y)
 			var kind := ""
+			var b: int = w.bid_at(x, y)
+			if d == WG.D_COUNTER and b >= 0 and int(w.buildings[b]["shop"]) >= 0:
+				return {"kind": "shop", "idx": y * map_tiles + x, "x": x, "y": y, "shop": int(w.buildings[b]["shop"])}
 			if d == WG.D_FRIDGE:
 				kind = "fridge"
 			elif d == WG.D_SHELF:
@@ -337,6 +352,8 @@ func act_label() -> String:
 		return "%s %s" % [LOC.t("act_pick"), ITEMS.name_of(str(w.items[int(t["idx"])]))]
 	if kind == "atm":
 		return LOC.t("act_atm")
+	if kind == "shop":
+		return LOC.t("act_shop")
 	if kind == "bed":
 		return LOC.t("act_sleep")
 	return LOC.t("act_open")
@@ -364,6 +381,8 @@ func act() -> void:
 			_show_msg("%s: %s" % [LOC.t("picked"), ITEMS.name_of(id)], 1.5)
 		else:
 			_show_msg(LOC.t("bag_full"), 1.5)
+	elif kind == "shop":
+		_open_shop(int(t["shop"]))
 	elif kind == "bed":
 		hp = hp_max
 		_save_game()
@@ -472,6 +491,33 @@ func _input(event: InputEvent) -> void:
 			act()
 		elif k.keycode >= KEY_1 and k.keycode <= KEY_5:
 			bag_use(QUICK_START + (k.keycode - KEY_1))
+
+
+func _open_shop(shop: int) -> void:
+	shop_open = true
+	paused = true
+	stick_touch = -1
+	btn_touch = -1
+	stick = Vector2.ZERO
+	shop_ui.open(shop)
+
+
+func _close_shop() -> void:
+	shop_open = false
+	paused = false
+	shop_ui.visible = false
+
+
+## Buy one unit of an item from the open shop. Money is taken only when the bag has room.
+func shop_buy(id: String, price: int) -> void:
+	if money < price:
+		_show_msg(LOC.t("no_money"), 1.5)
+		return
+	if not add_item(id, 1):
+		_show_msg(LOC.t("bag_full"), 1.5)
+		return
+	money -= price
+	_show_msg("%s: %s" % [LOC.t("bought"), ITEMS.name_of(id)], 1.5)
 
 
 func _open_pause(tab: int) -> void:
@@ -867,6 +913,10 @@ func _draw_decor(d: int, r: Rect2) -> void:
 		_rr(p, 4, 6, 24, 22, Color("#9c7a4a"))
 		_rr(p, 4, 15, 24, 2, Color("#6e5532"))
 		_rr(p, 15, 6, 2, 22, Color("#6e5532"))
+	elif d == WG.D_SIGN:
+		_rr(p, 14, 12, 4, 18, Color("#4a3a2a"))
+		_rr(p, 3, 4, 26, 12, Color("#ffd23f"))
+		_rr(p, 6, 7, 20, 2, Color("#3a2a10"))
 	elif d == WG.D_SOFA:
 		_rr(p, 2, 8, 28, 18, Color("#7a3b5e"))
 		_rr(p, 2, 6, 28, 6, Color("#94496f"))

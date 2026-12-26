@@ -4,6 +4,7 @@ extends RefCounted
 ## Everything is stored in flat arrays so drawing and collision stay cheap.
 
 const ITEMS := preload("res://scripts/items.gd")
+const SHOPS := preload("res://scripts/shops.gd")
 
 # Tile kinds
 const K_ROAD := 0
@@ -36,6 +37,7 @@ const D_BUSH := 13
 const D_ATM := 14
 const D_CRATE := 15
 const D_SOFA := 16
+const D_SIGN := 17
 
 const PASSABLE := [D_CHAIR, D_PLANT, D_BENCH]
 
@@ -164,7 +166,11 @@ func _house(ox: int, oy: int, h: int) -> void:
 	var y0 := oy + 4 + floori(h / 64.0) % (15 - hh)
 	var id := buildings.size()
 	var roof: Color = ROOF_COLORS[floori(h / 256.0) % ROOF_COLORS.size()]
-	buildings.append({"id": id, "x": x0, "y": y0, "w": w, "h": hh, "roof": roof})
+	# Every sixth house is a shop: a counter across the living room and a sign outside the door.
+	var shop := -1
+	if h % 6 == 0:
+		shop = floori(h / 6.0) % SHOPS.LIST.size()
+	buildings.append({"id": id, "x": x0, "y": y0, "w": w, "h": hh, "roof": roof, "shop": shop})
 
 	# Walls around the whole footprint. Each tile belongs to this building (for roof fading).
 	for y in range(y0, y0 + hh):
@@ -202,6 +208,11 @@ func _house(ox: int, oy: int, h: int) -> void:
 	_set_decor(x0 + w - 2, y0 + hh - 2, D_BATHTUB)
 	_set_decor(xm + 1, ym + 1, D_COUNTER)
 	_scatter(xm + 1, x0 + w - 2, ym + 1, y0 + hh - 2, D_PLANT, 1, id + 31)
+
+	if shop >= 0:
+		for x in range(x0 + 3, x0 + w - 3):
+			_set_decor(x, y0 + hh - 3, D_COUNTER)
+		_set_decor(x0 + 3, y0 + hh, D_SIGN)
 
 	# Outside: a bin by the front door, bushes and a few trees in the yard (never on the path row).
 	_set_decor(x0 + 4, y0 + hh, D_BIN)

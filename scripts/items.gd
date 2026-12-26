@@ -13,6 +13,8 @@ const DATA := {
 	"bullet": {"name": "Bullets", "name_th": "กระสุน", "kind": "ammo", "color": "#f2c94c", "abbr": "BUL", "stack": 30},
 	"first_aid": {"name": "First Aid Kit", "name_th": "กล่องพยาบาล", "kind": "food", "heal": 4, "color": "#ff6b6b", "abbr": "AID", "stack": 5},
 	"burger": {"name": "Burger", "name_th": "เบอร์เกอร์", "kind": "food", "heal": 2, "color": "#e8a33d", "abbr": "BUR", "stack": 5},
+	"wrench": {"name": "Wrench", "name_th": "ประแจ", "kind": "melee", "dmg": 2, "range": 46.0, "cd": 0.4, "color": "#e07a3a", "abbr": "WRN", "stack": 1},
+	"shotgun": {"name": "Shotgun", "name_th": "ปืนลูกซอง", "kind": "gun", "dmg": 3, "range": 0.0, "cd": 0.8, "color": "#6b4a2e", "abbr": "SHG", "stack": 1},
 	"sugar": {"name": "Sugar Rush", "name_th": "น้ำตาลพลัง", "kind": "buff", "secs": 8.0, "color": "#ff8ad8", "abbr": "SUG", "stack": 5},
 }
 

@@ -80,6 +80,13 @@ const STR := {
 	"speed_buff": ["Speed boost", "เพิ่มความเร็ว"],
 	"ammo": ["Ammo", "กระสุน"],
 	"secs": ["sec", "วิ"],
+	"act_shop": ["Shop", "ร้าน"],
+	"no_money": ["Not enough money", "เงินไม่พอ"],
+	"bought": ["Bought", "ซื้อแล้ว"],
+	"shop_close": ["CLOSE", "ปิด"],
+	"buy": ["BUY", "ซื้อ"],
+	"money_now": ["Money", "เงิน"],
+	"sold_out": ["Sold out here", "หมดในร้านนี้"],
 }
 
 
