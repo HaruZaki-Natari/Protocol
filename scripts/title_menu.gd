@@ -34,7 +34,7 @@ func _ready() -> void:
 	embers.amount = 36
 	embers.lifetime = 9.0
 	embers.preprocess = 9.0
-	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECT
+	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
 	embers.emission_rect_extents = Vector2(680, 8)
 	embers.direction = Vector2(0, -1)
 	embers.spread = 12.0
