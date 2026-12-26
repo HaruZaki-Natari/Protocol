@@ -614,8 +614,24 @@ func _update_roofs(delta: float) -> void:
 	var t := tile_of(hero)
 	inside_b = w.bid_at(t.x, t.y)
 	for b in roof_a.size():
-		var target := ROOF_FADE_A if b == inside_b else 1.0
+		var target := 1.0
+		if b == inside_b:
+			target = ROOF_FADE_A
+		elif _near_building(b, t, 2):
+			target = 0.45
 		roof_a[b] = move_toward(roof_a[b], target, delta * 3.0)
+
+
+## True when the tile t is within `margin` tiles of building b's footprint.
+func _near_building(b: int, t: Vector2i, margin: int) -> bool:
+	var bd: Dictionary = w.buildings[b]
+	var x0: int = bd["x"]
+	var y0: int = bd["y"]
+	var x1: int = x0 + int(bd["w"]) - 1
+	var y1: int = y0 + int(bd["h"]) - 1
+	var dx: int = maxi(maxi(x0 - t.x, t.x - x1), 0)
+	var dy: int = maxi(maxi(y0 - t.y, t.y - y1), 0)
+	return dx <= margin and dy <= margin
 
 
 func _update_coins() -> void:
@@ -868,6 +884,29 @@ func _draw() -> void:
 		var dc: Color = d["col"]
 		dc.a = clampf(float(d["t"]) / 0.5, 0.0, 1.0)
 		draw_rect(Rect2((d["pos"] as Vector2) - Vector2(2, 2), Vector2(4, 4)), dc)
+	# Roof slabs: one shape per building covering everything except the front wall row, so doors show.
+	for b in w.buildings.size():
+		var bd: Dictionary = w.buildings[b]
+		var rx := float(int(bd["x"]) * TILE)
+		var ry := float(int(bd["y"]) * TILE)
+		var rw := float(int(bd["w"]) * TILE)
+		var rh := float((int(bd["h"]) - 1) * TILE)
+		if rx > br.x + TILE or rx + rw < tl.x - TILE or ry > br.y + TILE or ry + rh < tl.y - TILE:
+			continue
+		var a: float = roof_a[b]
+		if a <= 0.02:
+			continue
+		var rc: Color = bd["roof"]
+		var body := rc
+		body.a = a
+		var lit := rc.lightened(0.18)
+		lit.a = a
+		var shade := rc.darkened(0.3)
+		shade.a = a
+		draw_rect(Rect2(rx, ry, rw, rh), body)
+		draw_rect(Rect2(rx + 6.0, ry + 6.0, rw - 12.0, 6.0), lit)
+		draw_rect(Rect2(rx, ry + rh - 8.0, rw, 8.0), shade)
+
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_hero()
 
@@ -897,7 +936,12 @@ func _draw_tile(tx: int, ty: int) -> void:
 		var ph := sin(Time.get_ticks_msec() * 0.003 + tx * 0.7 + ty * 0.5)
 		_rr(r.position, 6, 10 + ph * 2.0, 10, 2, Color("#7fc2e8"))
 	elif k == WG.K_WALL:
-		_rr(r.position, 2, 2, 28, 28, base.lightened(0.08))
+		if w.kind_at(tx, ty + 1) != WG.K_WALL:
+			# Front facade: brick face with a darker bottom edge, so the door and wall read clearly.
+			_rr(r.position, 0, 0, TILE, TILE - 12, Color("#9a5a46"))
+			_rr(r.position, 0, TILE - 12, TILE, 12, Color("#6e3a2e"))
+		else:
+			_rr(r.position, 2, 2, 28, 28, base.lightened(0.08))
 		if wall_hp.has(i):
 			var frac := float(wall_hp[i]) / float(WG.BRICK_HP)
 			var crack := Color(0.05, 0.04, 0.06, 0.85)
@@ -924,21 +968,6 @@ func _draw_tile(tx: int, ty: int) -> void:
 	if it != "":
 		_draw_item(it, r)
 
-	# Roofs cover only the wall tiles, so floors and doors stay visible. Walls have a darker front face
-	# where the tile below is not wall. Roofs fade when the hero is inside the building.
-	var b: int = w.bid[i]
-	if b >= 0 and k == WG.K_WALL and roof_a[b] > 0.02:
-		var roof: Color = w.buildings[b]["roof"]
-		var face_h := 12.0
-		var has_face: bool = int(w.kind_at(tx, ty + 1)) != WG.K_WALL
-		var top_h := float(TILE) - face_h if has_face else float(TILE)
-		var top_c := roof
-		top_c.a = roof_a[b]
-		draw_rect(Rect2(r.position, Vector2(TILE, top_h)), top_c)
-		if has_face:
-			var fc := roof.darkened(0.35)
-			fc.a = roof_a[b]
-			draw_rect(Rect2(r.position + Vector2(0, top_h), Vector2(TILE, face_h)), fc)
 
 
 func _rr(p: Vector2, x: float, y: float, rw: float, rh: float, col: Color) -> void:
@@ -1051,24 +1080,25 @@ func _draw_hero() -> void:
 			var ch := row.substr(x, 1)
 			_cell(top, x, y, ch, flip)
 
-	# Legs: two columns, the stride moves each foot sideways and lifts it on its forward swing.
+	# Legs: each foot steps forward (one column over) on its swing and lifts; width stays the same.
 	for leg in 2:
-		var sign_f := 1.0 if leg == 0 else -1.0
 		var base_x := 2 if leg == 0 else 6
-		var dx := int(round(sw * sign_f))
-		var lift := 1 if sw * sign_f > 0.5 else 0
-		for x in [base_x + dx, base_x + 1 + dx]:
-			_cell(top, x, 10, "p", flip)
-		_cell(top, base_x + dx, 11 - lift, "w", flip)
-		_cell(top, base_x + 1 + dx, 11 - lift, "w", flip)
+		var fwd := (sw > 0.0) if leg == 0 else (sw < 0.0)
+		var lx := base_x + (1 if fwd else 0)
+		var lift := 1 if (fwd and absf(sw) > 0.5) else 0
+		_cell(top, lx, 10, "p", flip)
+		_cell(top, lx + 1, 10, "p", flip)
+		_cell(top, lx, 11 - lift, "w", flip)
+		_cell(top, lx + 1, 11 - lift, "w", flip)
 
-	# Arms: left and right swing in opposite directions, from the shoulder at row 6.
+	# Arms: sleeve and hand swing one column inward on the forward swing, opposite for each arm.
 	for arm in 2:
-		var base := 0 if arm == 0 else 9
-		var adx := int(round(sw * (1.0 if arm == 0 else -1.0)))
-		_cell(top, base + adx, 6, "b", flip)
-		_cell(top, base + adx, 7, "b", flip)
-		_cell(top, base + adx, 8, "s", flip)
+		var inward := (sw > 0.0) if arm == 0 else (sw < 0.0)
+		var ax := 0 if arm == 0 else 9
+		ax += (1 if inward else 0) if arm == 0 else (-1 if inward else 0)
+		_cell(top, ax, 6, "b", flip)
+		_cell(top, ax, 7, "b", flip)
+		_cell(top, ax, 8, "s", flip)
 
 	if slash_t > 0.0:
 		var a := face.angle()
