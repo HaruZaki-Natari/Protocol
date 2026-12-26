@@ -329,6 +329,25 @@ func character_open() -> bool:
 	return _char != null and _char.visible
 
 
+## What the touch Y button would do right now. Priority: in car > car nearby > quest giver > vault.
+## Returns "" when nothing is in reach, which hides the button.
+func context_action() -> String:
+	if player == null or not player.active:
+		return ""
+	if player.in_vehicle != null:
+		return "exit"
+	if nearest_car(player.global_position, 2.4) != null:
+		return "car"
+	if missions != null:
+		for g in missions.givers:
+			if g["node"].global_position.distance_to(player.global_position) < 2.8:
+				return "talk"
+	for b in banks:
+		if b._vault().distance_to(player.global_position) < 2.4 and player.in_vehicle == null:
+			return "vault"
+	return ""
+
+
 func open_character() -> void:
 	_pause.visible = false
 	_pause._open = false

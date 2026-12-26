@@ -6,19 +6,23 @@ extends RefCounted
 ## saved to user://touch_layout.cfg so the player's edits survive restarts.
 
 const FILE := "user://touch_layout.cfg"
+const VERSION := 2   # bump when the default positions change, so old saved layouts are dropped
 
-const KEYS := ["stick", "btn_y", "btn_x", "btn_rb", "btn_a", "open_menu", "open_map", "btn_rt"]
+const KEYS := ["stick", "aim", "btn_y", "btn_x", "btn_rb", "btn_a", "open_menu", "open_map", "btn_rt"]
 
 ## anchor: (0,0) top-left, (1,1) bottom-right, (0.5,1) bottom centre.
+## Right side: the aim stick sits low on the right, the four face buttons stack above and beside
+## it, and MENU / MAP sit in the top-right corner so nothing overlaps.
 const DEFAULTS := {
 	"stick": {"anchor": Vector2(0.0, 1.0), "off": Vector2(170.0, -190.0), "s": 1.0},
-	"btn_y": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-170.0, -292.0), "s": 1.0},
-	"btn_x": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-262.0, -200.0), "s": 1.0},
-	"btn_rb": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-78.0, -200.0), "s": 1.0},
-	"btn_a": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-170.0, -108.0), "s": 1.0},
-	"open_menu": {"anchor": Vector2(0.5, 1.0), "off": Vector2(-66.0, -38.0), "s": 1.0},
-	"open_map": {"anchor": Vector2(0.5, 1.0), "off": Vector2(66.0, -38.0), "s": 1.0},
-	"btn_rt": {"anchor": Vector2(1.0, 0.0), "off": Vector2(-99.0, 112.0), "s": 1.0},
+	"aim": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-230.0, -200.0), "s": 1.0},
+	"btn_y": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-60.0, -430.0), "s": 1.0},
+	"btn_x": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-150.0, -360.0), "s": 1.0},
+	"btn_rb": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-60.0, -300.0), "s": 1.0},
+	"btn_a": {"anchor": Vector2(1.0, 1.0), "off": Vector2(-60.0, -170.0), "s": 1.0},
+	"open_menu": {"anchor": Vector2(1.0, 0.0), "off": Vector2(-70.0, 40.0), "s": 1.0},
+	"open_map": {"anchor": Vector2(1.0, 0.0), "off": Vector2(-70.0, 110.0), "s": 1.0},
+	"btn_rt": {"anchor": Vector2(0.0, 0.5), "off": Vector2(70.0, 0.0), "s": 1.0},
 }
 static var mirror := false
 
@@ -37,7 +41,7 @@ static func _ensure() -> void:
 	for k in KEYS:
 		_data[k] = DEFAULTS[k].duplicate(true)
 	var cfg := ConfigFile.new()
-	if cfg.load(FILE) != OK:
+	if cfg.load(FILE) != OK or int(cfg.get_value("meta", "version", 0)) != VERSION:
 		return
 	for k in KEYS:
 		if cfg.has_section_key(k, "off"):
@@ -92,6 +96,7 @@ static func reset() -> void:
 static func save() -> void:
 	_ensure()
 	var cfg := ConfigFile.new()
+	cfg.set_value("meta", "version", VERSION)
 	for k in KEYS:
 		cfg.set_value(k, "off", _data[k]["off"])
 		cfg.set_value(k, "s", _data[k]["s"])

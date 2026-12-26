@@ -174,8 +174,17 @@ func _physics_process(delta: float) -> void:
 		_dust_t = 0.2
 		Vfx.dust(get_parent(), global_position)
 
-	if (Input.is_action_pressed("btn_a") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)) and _fire_cd <= 0.0:
+	# The mouse only fires on desktop. On a touch screen the OS turns every tap into a mouse click,
+	# which used to fire a shot on every touch of the controls.
+	var mouse_fire := Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and not DisplayServer.is_touchscreen_available()
+	if (Input.is_action_pressed("btn_a") or mouse_fire) and _fire_cd <= 0.0:
 		_fire()
+	if _touch == null:
+		_touch = get_tree().get_first_node_in_group("touch_controls")
+	if _touch:
+		var aim_shot: Vector3 = _touch.take_aim_shot()
+		if aim_shot.length() > 0.01:
+			_fire(aim_shot)
 	if Input.is_action_just_pressed("btn_rb") and _melee_cd <= 0.0:
 		_melee()
 	_update_sprite()
@@ -212,16 +221,18 @@ func _input_vec() -> Vector2:
 	return v.limit_length(1.0)
 
 
-func _fire() -> void:
+## Fires one shot. dir is the aim direction from the right stick; without it the hero shoots where it faces.
+func _fire(dir := Vector3.ZERO) -> void:
 	_fire_cd = maxf(FIRE_MIN_CD, _fire_cd_base)
 	if _world == null:
 		return
+	var shot := dir if dir.length() > 0.01 else facing
 	var p = PROJECTILE_SCRIPT.new()
-	p.dir = facing
+	p.dir = shot
 	p.world = _world
 	p.damage = _fire_dmg
 	_world.add_to_level(p)
-	p.global_position = global_position + Vector3(0.0, 0.9, 0.0) + facing * 0.8
+	p.global_position = global_position + Vector3(0.0, 0.9, 0.0) + shot * 0.8
 	Sfx.play_at(get_tree().root, "shot", global_position, 0.1, -6.0)
 
 

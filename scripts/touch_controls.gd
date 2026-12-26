@@ -1,14 +1,17 @@
 extends Control
 
-## On-screen controls for phones and tablets, laid out like an Xbox 360 pad.
-## Left stick moves (small push walks, full push jogs). Face buttons: Y top, X left,
-## A bottom, RB right. RT top-right. Bottom centre: MENU (left) and MAP (right).
-## Positions and sizes come from TouchLayout, so the pause menu's Edit mode can move them.
-## Buttons are hold-aware: touch down = press, lift = release.
+## On-screen controls for phones and tablets. Left stick moves. The right AIM stick is drag-to-aim:
+## hold and drag to set the direction (a line shows where the shot goes), release to fire. Releasing
+## inside the deadzone cancels the shot without using ammo. Face buttons: Y top, X left, RB right,
+## A bottom. Y is context-sensitive and only shows when something is in reach (car, quest giver, vault).
+## MENU and MAP sit in the top-right corner, RT on the left edge. Positions come from TouchLayout, so
+## the pause menu's Edit mode can move them. Buttons are hold-aware: touch down = press, lift = release.
 
 const BTN_RADIUS := 42.0
 const STICK_RADIUS := 105.0
 const KNOB_RADIUS := 44.0
+const AIM_DEADZONE := 0.22        # drag shorter than this (fraction of the stick radius) cancels the shot
+const AIM_LINE_MAX := 260.0       # length of the trajectory line when the stick is fully pushed
 const PILL_SIZE := {"open_menu": Vector2(116.0, 44.0), "open_map": Vector2(116.0, 44.0), "btn_rt": Vector2(150.0, 56.0)}
 
 const BUTTON_COLORS := {
@@ -19,18 +22,26 @@ const BUTTON_COLORS := {
 }
 const BUTTON_LABELS := {"btn_a": "A", "btn_x": "X", "btn_y": "Y", "btn_rb": "RB"}
 const PILL_LABELS := {"open_menu": "MENU", "open_map": "MAP", "btn_rt": "RT"}
+const CONTEXT_LABELS := {"car": "ENTER", "exit": "EXIT", "talk": "TALK", "vault": "HOLD", "": "Y"}
+
+const BLUEPRINT := Color(0.55, 0.85, 1.0)      # outline colour, blueprint style
+const BLUEPRINT_DIM := Color(0.55, 0.85, 1.0, 0.35)
 
 var stick := Vector2.ZERO
+var aim := Vector2.ZERO            # right stick, x right, y up, length 0..1
 
 var editing := false
 var selected := ""
 
-var _owned := {}   # touch index -> "stick" or action name
+var _owned := {}   # touch index -> "stick", "aim", or action name
 var _down := {}    # action name -> bool
 var _font: Font
 var _touch_capable := false
 var _drag_key := ""
 var _drag_index := -1
+var _aim_shot := Vector3.ZERO      # set on release, taken once by the player
+var _context := ""                 # what Y would do right now ("" = hidden)
+var _world = null
 
 
 func _ready() -> void:
@@ -51,10 +62,11 @@ func set_active(on: bool) -> void:
 	if not on:
 		for index in _owned.keys():
 			var owned_by: String = _owned[index]
-			if owned_by != "stick":
+			if owned_by != "stick" and owned_by != "aim":
 				_set_button(owned_by, false)
 		_owned.clear()
 		stick = Vector2.ZERO
+		aim = Vector2.ZERO
 	visible = on
 	set_process_input(on)
 	queue_redraw()
@@ -78,14 +90,42 @@ func stop_edit() -> void:
 	queue_redraw()
 
 
+## The player calls this each frame. Returns the aim shot once (zero when there is none).
+func take_aim_shot() -> Vector3:
+	var s := _aim_shot
+	_aim_shot = Vector3.ZERO
+	return s
+
+
+func aim_dragging() -> bool:
+	return _owned.values().has("aim")
+
+
+func _process(_delta: float) -> void:
+	if _world == null or not is_instance_valid(_world):
+		_world = get_tree().get_first_node_in_group("world")
+	var ctx := ""
+	if _world != null and _world.has_method("context_action") and _world.in_run():
+		ctx = _world.context_action()
+	if ctx != _context:
+		_context = ctx
+		queue_redraw()
+	if aim_dragging() or _owned.values().has("stick"):
+		queue_redraw()
+
+
 func _center(key: String) -> Vector2:
 	return TouchLayout.center(key, size)
 
 
 func _hit_element(pos: Vector2) -> String:
+	if pos.distance_to(_center("aim")) <= STICK_RADIUS * 1.3 * TouchLayout.scale_of("aim"):
+		return "aim"
 	if pos.distance_to(_center("stick")) <= STICK_RADIUS * 1.4 * TouchLayout.scale_of("stick"):
 		return "stick"
 	for btn in ["btn_y", "btn_x", "btn_rb", "btn_a"]:
+		if btn == "btn_y" and _context == "" and not editing:
+			continue
 		if pos.distance_to(_center(btn)) <= BTN_RADIUS * 1.25 * TouchLayout.scale_of(btn):
 			return btn
 	for key in PILL_SIZE:
@@ -97,9 +137,10 @@ func _hit_element(pos: Vector2) -> String:
 	return ""
 
 
-func _stick_value(pos: Vector2) -> Vector2:
-	var d := pos - _center("stick")
-	return (Vector2(d.x, -d.y) / (STICK_RADIUS * TouchLayout.scale_of("stick"))).limit_length(1.0)
+## Stick value for a pos on a stick: x right, y up, length 0..1.
+func _stick_value(key: String, pos: Vector2) -> Vector2:
+	var d := pos - _center(key)
+	return (Vector2(d.x, -d.y) / (STICK_RADIUS * TouchLayout.scale_of(key))).limit_length(1.0)
 
 
 func _set_button(btn: String, down: bool) -> void:
@@ -117,6 +158,12 @@ func _over_toolbar(pos: Vector2) -> bool:
 	return false
 
 
+func _release_aim() -> void:
+	if aim.length() >= AIM_DEADZONE:
+		_aim_shot = Vector3(aim.x, 0.0, -aim.y).normalized()
+	aim = Vector2.ZERO
+
+
 func _input(event: InputEvent) -> void:
 	if editing:
 		_edit_input(event)
@@ -130,7 +177,9 @@ func _input(event: InputEvent) -> void:
 			if hit != "":
 				_owned[event.index] = hit
 				if hit == "stick":
-					stick = _stick_value(event.position)
+					stick = _stick_value("stick", event.position)
+				elif hit == "aim":
+					aim = _stick_value("aim", event.position)
 				else:
 					_set_button(hit, true)
 				get_viewport().set_input_as_handled()
@@ -140,13 +189,20 @@ func _input(event: InputEvent) -> void:
 			_owned.erase(event.index)
 			if owned_by == "stick":
 				stick = Vector2.ZERO
+			elif owned_by == "aim":
+				_release_aim()
 			else:
 				_set_button(owned_by, false)
 			get_viewport().set_input_as_handled()
 			queue_redraw()
 	elif event is InputEventScreenDrag:
-		if _owned.get(event.index, "") == "stick":
-			stick = _stick_value(event.position)
+		var who: String = _owned.get(event.index, "")
+		if who == "stick":
+			stick = _stick_value("stick", event.position)
+			get_viewport().set_input_as_handled()
+			queue_redraw()
+		elif who == "aim":
+			aim = _stick_value("aim", event.position)
 			get_viewport().set_input_as_handled()
 			queue_redraw()
 
@@ -160,7 +216,6 @@ func _edit_input(event: InputEvent) -> void:
 		pos = event.position
 		index = event.index
 		pressed = event.pressed
-		moved = false
 	elif event is InputEventScreenDrag:
 		pos = event.position
 		index = event.index
@@ -199,33 +254,60 @@ func _draw() -> void:
 	if not visible:
 		return
 
+	# Left stick: thin blueprint ring with a knob.
 	var c := _center("stick")
 	var ss := TouchLayout.scale_of("stick")
-	draw_circle(c, STICK_RADIUS * ss, Color(1, 1, 1, 0.12))
-	draw_arc(c, STICK_RADIUS * ss, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
-	var knob_alpha := 0.35 if _owned.values().has("stick") else 0.2
+	draw_arc(c, STICK_RADIUS * ss, 0.0, TAU, 48, BLUEPRINT_DIM, 2.0)
+	var knob_alpha := 0.5 if _owned.values().has("stick") else 0.3
 	var knob_pos := c + Vector2(stick.x, -stick.y) * (STICK_RADIUS - KNOB_RADIUS) * ss
-	draw_circle(knob_pos, KNOB_RADIUS * ss, Color(1, 1, 1, knob_alpha))
+	draw_circle(knob_pos, KNOB_RADIUS * ss, Color(BLUEPRINT.r, BLUEPRINT.g, BLUEPRINT.b, knob_alpha))
 
+	# Right aim stick, with the trajectory line while it is being dragged.
+	var a := _center("aim")
+	var as_ := TouchLayout.scale_of("aim")
+	draw_arc(a, STICK_RADIUS * as_, 0.0, TAU, 48, BLUEPRINT, 2.5)
+	draw_arc(a, STICK_RADIUS * as_ * 0.5, 0.0, TAU, 32, BLUEPRINT_DIM, 1.5)
+	if aim_dragging() and aim.length() > 0.02:
+		var dir := Vector2(aim.x, -aim.y).normalized()
+		var live := aim.length() >= AIM_DEADZONE
+		var col := Color(1.0, 0.85, 0.35, 0.9) if live else Color(1.0, 1.0, 1.0, 0.35)
+		var len := AIM_LINE_MAX * aim.length() * as_
+		var steps := 9
+		for i in steps:
+			if i % 2 == 1:
+				continue
+			var p0 := a + dir * len * float(i) / float(steps)
+			var p1 := a + dir * len * float(i + 1) / float(steps)
+			draw_line(p0, p1, col, 4.0)
+		draw_arc(a + dir * len, 14.0 * as_, 0.0, TAU, 20, col, 3.0)
+	var aim_knob := a + Vector2(aim.x, -aim.y) * (STICK_RADIUS - KNOB_RADIUS) * as_
+	draw_circle(aim_knob, KNOB_RADIUS * as_, Color(BLUEPRINT.r, BLUEPRINT.g, BLUEPRINT.b, 0.45 if aim_dragging() else 0.25))
+	_text_center(a + Vector2(0.0, -STICK_RADIUS * as_ - 16.0), "AIM", 18)
+
+	# Face buttons: blueprint circles with a label. Y is hidden unless there is something to do.
 	for btn in BUTTON_LABELS:
+		if btn == "btn_y" and _context == "" and not editing:
+			continue
 		var s := TouchLayout.scale_of(btn)
 		var pressed: bool = _down.get(btn, false)
-		var col: Color = BUTTON_COLORS[btn]
-		if pressed:
-			col = col.lightened(0.35)
 		var p := _center(btn)
-		draw_circle(p, BTN_RADIUS * s, Color(col.r, col.g, col.b, 0.85 if pressed else 0.55))
-		draw_arc(p, BTN_RADIUS * s, 0.0, TAU, 40, Color(1, 1, 1, 0.6), 2.0)
-		_text_center(p, BUTTON_LABELS[btn], int(30 * s))
+		var fill: Color = BUTTON_COLORS[btn]
+		fill = fill.lightened(0.3) if pressed else fill
+		draw_circle(p, BTN_RADIUS * s, Color(fill.r, fill.g, fill.b, 0.7 if pressed else 0.35))
+		draw_arc(p, BTN_RADIUS * s, 0.0, TAU, 40, BLUEPRINT, 2.0)
+		var label: String = BUTTON_LABELS[btn]
+		if btn == "btn_y":
+			label = CONTEXT_LABELS[_context]
+		_text_center(p, label, int(22 * s) if label.length() > 1 else int(28 * s))
 
 	for key in PILL_LABELS:
 		var s := TouchLayout.scale_of(key)
 		var pressed_pill: bool = _down.get(key, false)
 		var half: Vector2 = PILL_SIZE[key] * s * 0.5
 		var rect := Rect2(_center(key) - half, half * 2.0)
-		draw_rect(rect, Color(0.2, 0.2, 0.24, 0.9 if pressed_pill else 0.6))
-		draw_rect(rect, Color(1, 1, 1, 0.5), false, 2.0)
-		_text_center(rect.get_center(), PILL_LABELS[key], int(22 * s))
+		draw_rect(rect, Color(0.05, 0.1, 0.14, 0.75 if pressed_pill else 0.5))
+		draw_rect(rect, BLUEPRINT, false, 2.0)
+		_text_center(rect.get_center(), PILL_LABELS[key], int(20 * s))
 
 	if editing:
 		for key in TouchLayout.KEYS:
