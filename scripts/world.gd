@@ -462,6 +462,7 @@ func on_player_dead() -> void:
 	player.reset_for_new_run()
 	if player.in_vehicle != null:
 		exit_car()
+	_set_hud(false)
 	_class_select.visible = true
 	var ui = get_tree().get_first_node_in_group("ui")
 	if ui:

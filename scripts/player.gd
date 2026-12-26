@@ -178,7 +178,7 @@ func _physics_process(delta: float) -> void:
 	_dust_t -= delta
 	if moving and _dust_t <= 0.0:
 		_dust_t = 0.2
-		Vfx.dust(get_parent(), global_position)
+		Vfx.footstep(self)
 
 	# The mouse only fires on desktop. On a touch screen the OS turns every tap into a mouse click,
 	# which used to fire a shot on every touch of the controls.

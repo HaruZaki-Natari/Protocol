@@ -252,22 +252,4 @@ func _row(k: String, v: String) -> Control:
 
 
 func _button(text: String, size: int, min_size: Vector2) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = min_size
-	b.add_theme_font_size_override("font_size", size)
-	b.add_theme_color_override("font_color", TEXT)
-	b.add_theme_color_override("font_disabled_color", Color(0.4, 0.42, 0.48))
-	b.add_theme_color_override("font_focus_color", GOLD)
-	var n := StyleBoxFlat.new()
-	n.bg_color = Color(0.13, 0.14, 0.19)
-	n.border_color = Color(0.25, 0.27, 0.34)
-	n.set_border_width_all(2)
-	n.set_corner_radius_all(8)
-	b.add_theme_stylebox_override("normal", n)
-	var h := n.duplicate() as StyleBoxFlat
-	h.border_color = GOLD
-	b.add_theme_stylebox_override("hover", h)
-	b.add_theme_stylebox_override("focus", h)
-	b.add_theme_stylebox_override("pressed", h)
-	return b
+	return UIStyle.button(text, size, min_size)

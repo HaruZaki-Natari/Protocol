@@ -9,6 +9,7 @@ var _open := false
 var _panel: Control
 var _info: Label
 var _first: Button
+var _buttons: Array = []
 
 
 func _ready() -> void:
@@ -17,7 +18,7 @@ func _ready() -> void:
 	visible = false
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.02, 0.03, 0.06, 0.72)
+	dim.color = Color(0.02, 0.03, 0.06, 0.8)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(dim)
 
@@ -107,6 +108,8 @@ func _show() -> void:
 	get_tree().paused = true
 	_panel.modulate.a = 0.0
 	_panel.position.x = 60.0
+	for i in _buttons.size():
+		UIStyle.intro(_buttons[i], 0.08 + i * 0.05)
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(_panel, "position:x", 0.0, 0.25).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_panel, "modulate:a", 1.0, 0.2)
@@ -145,19 +148,12 @@ func _on_title() -> void:
 
 
 func _menu_button(text: String, on_press: Callable) -> Button:
-	var b := Button.new()
+	var b := UIStyle.button(text, 26, Vector2(440.0, 80.0))
 	b.text = text
-	b.custom_minimum_size = Vector2(440.0, 80.0)
-	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override("font_size", 26)
-	b.add_theme_color_override("font_color", Color(0.94, 0.93, 0.9))
-	b.add_theme_color_override("font_focus_color", Color(1.0, 0.9, 0.6))
-	b.add_theme_stylebox_override("normal", _style(Color(0.13, 0.14, 0.19), Color(0.25, 0.27, 0.34)))
-	b.add_theme_stylebox_override("hover", _style(Color(0.18, 0.2, 0.27), Color(0.95, 0.75, 0.35)))
-	b.add_theme_stylebox_override("pressed", _style(Color(0.24, 0.2, 0.12), Color(0.95, 0.75, 0.35)))
-	b.add_theme_stylebox_override("focus", _style(Color(0.18, 0.2, 0.27), Color(0.95, 0.75, 0.35)))
 	b.pressed.connect(on_press)
+	_buttons.append(b)
 	return b
+
 
 
 func _style(fill: Color, border: Color) -> StyleBoxFlat:

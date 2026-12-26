@@ -72,13 +72,23 @@ func _ready() -> void:
 	_play.call_deferred("grab_focus")
 
 
+var _arm := 0.0
+var _was_visible := false
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	for o in get_tree().get_nodes_in_group("options"):
 		if o.visible:
 			return
 	_prompt.modulate.a = 0.45 + 0.55 * absf(sin(_t * 2.2))
-	if Input.is_action_just_pressed("btn_a") and _play.visible:
+	# Ignore A for a moment after the title appears, so the A press that opened the pause menu
+	# (or the touch A button) does not also start a new run.
+	if not _was_visible and visible:
+		_arm = 0.8
+	_was_visible = visible
+	_arm = maxf(0.0, _arm - delta)
+	if _arm <= 0.0 and Input.is_action_just_pressed("btn_a") and _play.visible:
 		play_requested.emit()
 
 

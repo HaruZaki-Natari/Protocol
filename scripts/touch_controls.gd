@@ -268,18 +268,22 @@ func _draw() -> void:
 	draw_arc(a, STICK_RADIUS * as_, 0.0, TAU, 48, BLUEPRINT, 2.5)
 	draw_arc(a, STICK_RADIUS * as_ * 0.5, 0.0, TAU, 32, BLUEPRINT_DIM, 1.5)
 	if aim_dragging() and aim.length() > 0.02:
-		var dir := Vector2(aim.x, -aim.y).normalized()
-		var live := aim.length() >= AIM_DEADZONE
-		var col := Color(1.0, 0.85, 0.35, 0.9) if live else Color(1.0, 1.0, 1.0, 0.35)
-		var len := AIM_LINE_MAX * aim.length() * as_
-		var steps := 9
-		for i in steps:
-			if i % 2 == 1:
-				continue
-			var p0 := a + dir * len * float(i) / float(steps)
-			var p1 := a + dir * len * float(i + 1) / float(steps)
-			draw_line(p0, p1, col, 4.0)
-		draw_arc(a + dir * len, 14.0 * as_, 0.0, TAU, 20, col, 3.0)
+		# The trajectory starts at the hero on screen, so it reads as "this is where the shot goes".
+		var origin := _player_screen_pos()
+		if origin.x >= 0.0:
+			var dir := Vector2(aim.x, -aim.y).normalized()
+			var live := aim.length() >= AIM_DEADZONE
+			var col := Color(1.0, 0.85, 0.35, 0.95) if live else Color(1.0, 1.0, 1.0, 0.35)
+			var len := AIM_LINE_MAX * aim.length()
+			var steps := 10
+			for i in steps:
+				if i % 2 == 1:
+					continue
+				var p0 := origin + dir * len * float(i) / float(steps)
+				var p1 := origin + dir * len * float(i + 1) / float(steps)
+				draw_line(p0, p1, col, 5.0)
+			draw_circle(origin + dir * len, 9.0, col)
+			draw_arc(origin + dir * len, 18.0, 0.0, TAU, 24, col, 2.5)
 	var aim_knob := a + Vector2(aim.x, -aim.y) * (STICK_RADIUS - KNOB_RADIUS) * as_
 	draw_circle(aim_knob, KNOB_RADIUS * as_, Color(BLUEPRINT.r, BLUEPRINT.g, BLUEPRINT.b, 0.45 if aim_dragging() else 0.25))
 	_text_center(a + Vector2(0.0, -STICK_RADIUS * as_ - 16.0), "AIM", 18)
@@ -315,6 +319,15 @@ func _draw() -> void:
 			var p := _center(key)
 			var r := 60.0 * TouchLayout.scale_of(key)
 			draw_arc(p, r, 0.0, TAU, 40, Color(1.0, 0.8, 0.3, 1.0 if is_sel else 0.5), 4.0 if is_sel else 2.0)
+
+
+## Screen position of the hero (chest height), or (-1, -1) when it cannot be shown.
+func _player_screen_pos() -> Vector2:
+	var cam := get_viewport().get_camera_3d()
+	var pl = _world.player if _world != null else null
+	if cam == null or pl == null or cam.is_position_behind(pl.global_position):
+		return Vector2(-1.0, -1.0)
+	return cam.unproject_position(pl.global_position + Vector3(0.0, 0.9, 0.0))
 
 
 func _text_center(p: Vector2, text: String, font_size: int) -> void:
