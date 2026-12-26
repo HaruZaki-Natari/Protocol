@@ -7,7 +7,7 @@ extends Node3D
 ## Remove this node from scenes/main.tscn once testing is finished.
 
 const SCRIPT_DIR := "res://scripts"
-const VERSION := "0.11.14"
+const VERSION := "0.11.15"
 const TITLE_CHECK_AT := 3.0
 const BEAT := 1.0
 const LOADING_STUCK := 20.0
