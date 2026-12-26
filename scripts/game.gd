@@ -373,7 +373,7 @@ func act() -> void:
 			_show_msg(LOC.t("empty_box"), 1.2)
 			return
 		opened[idx] = true
-		var amount := 40 + w.hash2(idx, 3) % 80
+		var amount: int = 40 + int(w.hash2(idx, 3)) % 80
 		money += amount
 		_show_msg("+$%d" % amount, 1.5)
 	else:
@@ -382,7 +382,7 @@ func act() -> void:
 			return
 		opened[idx] = true
 		var pool: Array = ITEMS.FRIDGE_LOOT if kind == "fridge" else ITEMS.SHELF_LOOT
-		var count := 1 + w.hash2(idx, 5) % 2
+		var count: int = 1 + int(w.hash2(idx, 5)) % 2
 		var names: Array = []
 		for c in count:
 			var pick := str(pool[w.hash2(idx + c, 7) % pool.size()])
@@ -625,7 +625,7 @@ func _update_projectiles(delta: float) -> void:
 		p["life"] = float(p["life"]) - delta
 		var pos: Vector2 = p["pos"]
 		var t := tile_of(pos)
-		var dead := float(p["life"]) <= 0.0 or w.is_solid(t.x, t.y)
+		var dead: bool = float(p["life"]) <= 0.0 or bool(w.is_solid(t.x, t.y))
 		if not dead:
 			for s in slimes:
 				if (s["pos"] as Vector2).distance_to(pos) < 12.0:
