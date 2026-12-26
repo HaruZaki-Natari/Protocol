@@ -436,7 +436,7 @@ func context_action() -> String:
 		return "car"
 	if _clinic != null and _clinic.global_position.distance_to(player.global_position) < 2.8:
 		return "doctor"
-	if player.in_vehicle == null and _shop_in_reach() != null:
+	if player.in_vehicle == null and not _shop_in_reach().is_empty():
 		return "shop"
 	if missions != null:
 		for g in missions.givers:
