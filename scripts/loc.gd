@@ -87,6 +87,7 @@ const STR := {
 	"buy": ["BUY", "ซื้อ"],
 	"money_now": ["Money", "เงิน"],
 	"sold_out": ["Sold out here", "หมดในร้านนี้"],
+	"wall_broke": ["Wall breached", "กำแพงพังแล้ว"],
 }
 
 

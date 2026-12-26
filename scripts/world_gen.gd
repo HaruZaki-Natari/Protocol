@@ -18,6 +18,7 @@ const K_FLOOR_BED := 7
 const K_FLOOR_KITCHEN := 8
 const K_FLOOR_BATH := 9
 const K_DOOR := 10
+const K_RUBBLE := 11
 
 # Decor types (stored per tile)
 const D_NONE := 0
@@ -39,11 +40,14 @@ const D_CRATE := 15
 const D_SOFA := 16
 const D_SIGN := 17
 
+## Brick wall strength: a wall tile breaks after this much damage (SOR2 uses per-material strength).
+const BRICK_HP := 6
+
 const PASSABLE := [D_CHAIR, D_PLANT, D_BENCH]
 
 const KIND_COLORS := [
 	Color("#3a3f4b"), Color("#7d8290"), Color("#3f7d4a"), Color("#2b5c35"), Color("#2e6fa3"),
-	Color("#2a2233"), Color("#8a5a3c"), Color("#6d4f7a"), Color("#cdbf9a"), Color("#bfe3e8"), Color("#a07850"),
+	Color("#2a2233"), Color("#8a5a3c"), Color("#6d4f7a"), Color("#cdbf9a"), Color("#bfe3e8"), Color("#a07850"), Color("#5b5560"),
 ]
 const ROOF_COLORS := [Color("#7a4f3a"), Color("#3f5a7a"), Color("#6b3a5e"), Color("#4f6b3a"), Color("#8a3b2e")]
 

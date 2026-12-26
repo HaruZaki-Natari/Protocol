@@ -85,6 +85,9 @@ var hud = null
 var pause = null
 var _autosave_t := 0.0
 var shop_ui = null
+var wall_hp := {}      # tile index -> remaining HP of a damaged wall tile
+var broken_walls := [] # tile indices of breached walls (kept in saves)
+var debris := []       # small flying pieces: {pos, vel, t, col}
 var shop_open := false
 
 
@@ -190,6 +193,12 @@ func _restore(save: Dictionary) -> void:
 	for p in save.get("picked", []):
 		picked.append(int(p))
 		w.items.erase(int(p))
+	for bw in save.get("broken", []):
+		var bi := int(bw)
+		broken_walls.append(bi)
+		w.kinds[bi] = WG.K_RUBBLE
+	for e in save.get("walls", []):
+		wall_hp[int(e[0])] = int(e[1])
 	for d in save.get("dropped", []):
 		w.items[int(d[0])] = str(d[1])
 		dropped.append([int(d[0]), str(d[1])])
@@ -539,6 +548,8 @@ func _snapshot() -> Dictionary:
 		"hx": hero.x, "hy": hero.y, "hp": hp, "kills": kills, "money": money,
 		"held": held, "inv": inv.duplicate(true),
 		"opened": opened.keys(), "picked": picked, "dropped": dropped,
+		"broken": broken_walls,
+		"walls": wall_hp.keys().map(func(k: int) -> Array: return [k, wall_hp[k]]),
 	}
 
 
@@ -586,6 +597,7 @@ func _process(delta: float) -> void:
 			_take_hit()
 	_update_projectiles(delta)
 	_update_fx(delta)
+	_update_debris(delta)
 	_update_coins()
 	_update_roofs(delta)
 	_autosave_t += delta
@@ -657,6 +669,7 @@ func attack() -> void:
 	slash_t = 0.2
 	slash_col = Color("#ffffff")
 	var reach := float(wd["range"])
+	_hit_wall(hero + face * 22.0, dmg)
 	for s in slimes:
 		var to: Vector2 = (s["pos"] as Vector2) - hero
 		if to.length() < reach + 8.0 and to.normalized().dot(face) > 0.2:
@@ -672,6 +685,8 @@ func _update_projectiles(delta: float) -> void:
 		var pos: Vector2 = p["pos"]
 		var t := tile_of(pos)
 		var dead: bool = float(p["life"]) <= 0.0 or bool(w.is_solid(t.x, t.y))
+		if dead and _wall_at(t) >= 0:
+			_hit_wall(pos, int(p["dmg"]))
 		if not dead:
 			for s in slimes:
 				if (s["pos"] as Vector2).distance_to(pos) < 12.0:
@@ -695,6 +710,58 @@ func _hit_slime(s: Dictionary, dmg: int) -> void:
 			coins.append(s["pos"])
 		s["hp"] = 2
 		s["pos"] = _spawn_point()
+
+
+# ---- destruction -------------------------------------------------------------
+
+func _wall_at(t: Vector2i) -> int:
+	if t.x < 0 or t.y < 0 or t.x >= map_tiles or t.y >= map_tiles:
+		return -1
+	var i := t.y * map_tiles + t.x
+	if w.kinds[i] != WG.K_WALL or w.bid[i] < 0:
+		return -1
+	return i
+
+
+## Damage the house wall at point p. Only the struck tile breaks: a one-tile hole you can walk through.
+func _hit_wall(p: Vector2, dmg: int) -> void:
+	var t := tile_of(p)
+	var i := _wall_at(t)
+	if i < 0:
+		return
+	var hp: int = int(wall_hp.get(i, WG.BRICK_HP)) - dmg
+	var c := Vector2(t.x * TILE + 16, t.y * TILE + 16)
+	if hp <= 0:
+		wall_hp.erase(i)
+		w.kinds[i] = WG.K_RUBBLE
+		broken_walls.append(i)
+		_burst(c, Color("#c8b89a"), 14)
+		_burst(c, Color("#5b5560"), 8)
+		_show_msg(LOC.t("wall_broke"), 1.2)
+	else:
+		wall_hp[i] = hp
+		_burst(c, Color("#e8dcc4"), 4)
+		_fx(c, Color(1, 1, 1, 0.9), 3.0, 0.1)
+
+
+func _burst(p: Vector2, col: Color, n: int) -> void:
+	for _k in n:
+		var ang := randf() * TAU
+		var sp := randf_range(40.0, 150.0)
+		debris.append({"pos": p, "vel": Vector2.from_angle(ang) * sp, "t": randf_range(0.35, 0.7), "col": col})
+
+
+func _update_debris(delta: float) -> void:
+	var i := debris.size() - 1
+	while i >= 0:
+		var d: Dictionary = debris[i]
+		d["t"] = float(d["t"]) - delta
+		if float(d["t"]) <= 0.0:
+			debris.remove_at(i)
+		else:
+			d["vel"] = (d["vel"] as Vector2) * (1.0 - minf(1.0, delta * 5.0))
+			d["pos"] = (d["pos"] as Vector2) + (d["vel"] as Vector2) * delta
+		i -= 1
 
 
 # ---- movement and slimes -----------------------------------------------------
@@ -791,6 +858,10 @@ func _draw() -> void:
 		var col: Color = f["col"]
 		col.a *= a
 		draw_circle(f["pos"], float(f["r"]) + (1.0 - a) * 3.0, col)
+	for d in debris:
+		var dc: Color = d["col"]
+		dc.a = clampf(float(d["t"]) / 0.5, 0.0, 1.0)
+		draw_rect(Rect2((d["pos"] as Vector2) - Vector2(2, 2), Vector2(4, 4)), dc)
 	_draw_hero()
 
 
@@ -820,6 +891,18 @@ func _draw_tile(tx: int, ty: int) -> void:
 		_rr(r.position, 6, 10 + ph * 2.0, 10, 2, Color("#7fc2e8"))
 	elif k == WG.K_WALL:
 		_rr(r.position, 2, 2, 28, 28, base.lightened(0.08))
+		if wall_hp.has(i):
+			var frac := float(wall_hp[i]) / float(WG.BRICK_HP)
+			var crack := Color(0.05, 0.04, 0.06, 0.85)
+			draw_line(r.position + Vector2(6, 8), r.position + Vector2(16, 16), crack, 2.0)
+			if frac < 0.5:
+				draw_line(r.position + Vector2(16, 16), r.position + Vector2(24, 10), crack, 2.0)
+				draw_line(r.position + Vector2(16, 16), r.position + Vector2(12, 26), crack, 2.0)
+	elif k == WG.K_RUBBLE:
+		_rr(r.position, 0, 0, TILE, TILE, base)
+		_rr(r.position, 5, 7, 6, 5, Color("#8a8390"))
+		_rr(r.position, 18, 16, 8, 6, Color("#7a7480"))
+		_rr(r.position, 11, 22, 5, 4, Color("#9a94a0"))
 	elif k == WG.K_DOOR:
 		_rr(r.position, 4, 4, 24, 24, Color("#b98b5e"))
 	elif k >= WG.K_FLOOR_LIVING and k <= WG.K_FLOOR_BATH:
@@ -835,7 +918,7 @@ func _draw_tile(tx: int, ty: int) -> void:
 		_draw_item(it, r)
 
 	var b: int = w.bid[i]
-	if b >= 0 and roof_a[b] > 0.02:
+	if b >= 0 and roof_a[b] > 0.02 and k != WG.K_RUBBLE:
 		var roof: Color = w.buildings[b]["roof"]
 		roof.a = roof_a[b]
 		draw_rect(r, roof)
