@@ -229,7 +229,7 @@ func _draw() -> void:
 
 	if editing:
 		for key in TouchLayout.KEYS:
-			var is_sel := key == selected
+			var is_sel: bool = key == selected
 			var p := _center(key)
 			var r := 60.0 * TouchLayout.scale_of(key)
 			draw_arc(p, r, 0.0, TAU, 40, Color(1.0, 0.8, 0.3, 1.0 if is_sel else 0.5), 4.0 if is_sel else 2.0)

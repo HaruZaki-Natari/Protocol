@@ -337,7 +337,7 @@ func add_rep(amount: float, pos: Vector3) -> void:
 	var col := Color(0.6, 1.0, 0.6) if amount > 0.0 else Color(1.0, 0.45, 0.4)
 	Vfx.floating_text(self, pos, txt, col)
 	if tier_changed:
-		show_message("REPUTATION: " + rep.tier_name())
+		ui.show_message("REPUTATION: " + rep.tier_name())
 
 
 func on_player_dead() -> void:
