@@ -38,12 +38,12 @@ func _ready() -> void:
 
 	_sprite = Sprite3D.new()
 	_sprite.texture = load("res://art/game/enemy.png" if hostile else "res://art/game/npc.png") as Texture2D
-	_sprite.pixel_size = 0.025
+	_sprite.pixel_size = 0.017
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	_sprite.shaded = false
-	_sprite.position.y = 0.7
+	_sprite.position.y = 0.8
 	add_child(_sprite)
 	_wander_t = randf_range(0.5, 2.0)
 
@@ -82,7 +82,7 @@ func _physics_process(delta: float) -> void:
 		_sprite.flip_h = velocity.x < 0.0
 	# Little hop while walking.
 	var moving := Vector2(velocity.x, velocity.z).length() > 0.3
-	_sprite.position.y = 0.7 + (absf(sin(_anim * 10.0)) * 0.05 if moving else 0.0)
+	_sprite.position.y = 0.8 + (absf(sin(_anim * 10.0)) * 0.05 if moving else 0.0)
 
 
 func take_damage(amount: int, from: Vector3) -> void:

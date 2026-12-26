@@ -47,7 +47,7 @@ func _ready() -> void:
 
 	_sprite = Sprite3D.new()
 	_sprite.texture = load("res://art/game/hero.png") as Texture2D
-	_sprite.pixel_size = 0.025
+	_sprite.pixel_size = 0.017
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
