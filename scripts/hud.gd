@@ -4,6 +4,7 @@ extends Control
 const S := preload("res://scripts/settings.gd")
 const K := preload("res://scripts/ui_kit.gd")
 const LOC := preload("res://scripts/loc.gd")
+const ITEMS := preload("res://scripts/items.gd")
 const STICK_R := 90.0
 
 var game = null
@@ -37,6 +38,35 @@ func _draw() -> void:
 	draw_circle(ac, 80.0, Color(0.98, 0.5, 0.2, 0.85 if held else 0.5))
 	draw_arc(ac, 80.0, 0.0, TAU, 56, Color(1, 1, 1, 0.65), 4.0)
 	draw_string(font, ac + Vector2(-40.0, 12.0), "ATK", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
+
+	# ACT: interact with what is in reach (label shows what it is)
+	var ap: Vector2 = game.act_pos(s)
+	var lab: String = game.act_label()
+	var can_act := lab != ""
+	draw_circle(ap, 60.0, Color(0.2, 0.8, 0.7, 0.8 if can_act else 0.35))
+	draw_arc(ap, 60.0, 0.0, TAU, 48, Color(1, 1, 1, 0.7), 4.0)
+	draw_string(font, ap + Vector2(-44.0, 10.0), LOC.t("act"), HORIZONTAL_ALIGNMENT_CENTER, 88, 28, Color.WHITE)
+	if can_act:
+		draw_string(font, ap + Vector2(-300.0, -74.0), lab, HORIZONTAL_ALIGNMENT_RIGHT, 280, 24, Color.WHITE)
+
+	# BAG (opens the bag tab in the pause menu)
+	var bc: Vector2 = game.bag_pos(s)
+	draw_circle(bc, 40.0, Color(0.25, 0.45, 0.95, 0.75))
+	draw_arc(bc, 40.0, 0.0, TAU, 40, Color(1, 1, 1, 0.6), 3.0)
+	draw_string(font, bc + Vector2(-30.0, 8.0), LOC.t("bag"), HORIZONTAL_ALIGNMENT_CENTER, 60, 22, Color.WHITE)
+
+	# Quickbar: bottom row of the bag, keys 1-5
+	if game.inv.size() >= 25:
+		for i in 5:
+			var qc: Vector2 = game.qb_pos(i, s)
+			var st = game.inv[20 + i]
+			draw_circle(qc, 38.0, Color(0.05, 0.04, 0.1, 0.7))
+			draw_arc(qc, 38.0, 0.0, TAU, 32, Color(1, 1, 1, 0.45), 3.0)
+			if st != null:
+				var d: Dictionary = ITEMS.get_item(str(st["id"]))
+				draw_string(font, qc + Vector2(-34.0, 6.0), str(d.get("abbr", "?")), HORIZONTAL_ALIGNMENT_CENTER, 68, 18, Color.WHITE)
+				draw_string(font, qc + Vector2(-34.0, 26.0), "x%d" % int(st["n"]), HORIZONTAL_ALIGNMENT_CENTER, 68, 16, Color(1, 1, 1, 0.8))
+			draw_string(font, qc + Vector2(-38.0, -26.0), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.6))
 
 	# MENU (top right, away from the other buttons)
 	var mc: Vector2 = game.menu_pos(s)

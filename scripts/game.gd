@@ -24,6 +24,8 @@ const STICK_RADIUS := 90.0
 const INV_SIZE := 25
 const QUICK_START := 20
 const ROOF_FADE_A := 0.12
+## Oblique view: the world is drawn squashed vertically, so you see more ground ahead and the walls read as 3D.
+const TILT_Y := 0.78
 
 const SPRITE := [
 	"..kkkkkk..",
@@ -130,7 +132,7 @@ func setup(params: Dictionary, save: Dictionary, slot_id: int) -> void:
 	camera.position_smoothing_speed = 8.0
 	add_child(camera)
 	camera.make_current()
-	camera.global_position = hero
+	camera.global_position = Vector2(hero.x, hero.y * TILT_Y)
 
 	var hud_layer := CanvasLayer.new()
 	hud_layer.layer = 5
@@ -604,7 +606,7 @@ func _process(delta: float) -> void:
 	if _autosave_t >= AUTOSAVE_EVERY:
 		_autosave_t = 0.0
 		SAVE.write(maxi(slot, 0), _snapshot())
-	camera.global_position = hero
+	camera.global_position = Vector2(hero.x, hero.y * TILT_Y)
 	queue_redraw()
 
 
@@ -838,6 +840,10 @@ func _draw() -> void:
 	var inv_t := get_viewport().get_canvas_transform().affine_inverse()
 	var tl: Vector2 = inv_t * Vector2.ZERO
 	var br: Vector2 = inv_t * vp
+	# Canvas y is squashed by TILT_Y, so convert back to world y for the tile range.
+	tl.y = tl.y / TILT_Y
+	br.y = br.y / TILT_Y
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, TILT_Y))
 	var x0 := maxi(0, floori(tl.x / TILE) - 1)
 	var y0 := maxi(0, floori(tl.y / TILE) - 1)
 	var x1 := mini(map_tiles - 1, floori(br.x / TILE) + 1)
@@ -862,6 +868,7 @@ func _draw() -> void:
 		var dc: Color = d["col"]
 		dc.a = clampf(float(d["t"]) / 0.5, 0.0, 1.0)
 		draw_rect(Rect2((d["pos"] as Vector2) - Vector2(2, 2), Vector2(4, 4)), dc)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_hero()
 
 
@@ -917,13 +924,21 @@ func _draw_tile(tx: int, ty: int) -> void:
 	if it != "":
 		_draw_item(it, r)
 
+	# Roofs cover only the wall tiles, so floors and doors stay visible. Walls have a darker front face
+	# where the tile below is not wall. Roofs fade when the hero is inside the building.
 	var b: int = w.bid[i]
-	if b >= 0 and roof_a[b] > 0.02 and k != WG.K_RUBBLE:
+	if b >= 0 and k == WG.K_WALL and roof_a[b] > 0.02:
 		var roof: Color = w.buildings[b]["roof"]
-		roof.a = roof_a[b]
-		draw_rect(r, roof)
-		if w.bid_at(tx, ty + 1) != b:
-			_rr(r.position, 0, 28, TILE, 4, roof.darkened(0.3))
+		var face_h := 12.0
+		var has_face := w.kind_at(tx, ty + 1) != WG.K_WALL
+		var top_h := float(TILE) - face_h if has_face else float(TILE)
+		var top_c := roof
+		top_c.a = roof_a[b]
+		draw_rect(Rect2(r.position, Vector2(TILE, top_h)), top_c)
+		if has_face:
+			var fc := roof.darkened(0.35)
+			fc.a = roof_a[b]
+			draw_rect(Rect2(r.position + Vector2(0, top_h), Vector2(TILE, face_h)), fc)
 
 
 func _rr(p: Vector2, x: float, y: float, rw: float, rh: float, col: Color) -> void:
@@ -1014,13 +1029,13 @@ func _draw_slime(s: Dictionary) -> void:
 	draw_rect(Rect2(p + Vector2(2, -5), Vector2(3, 3)), Color("#101018"))
 
 
-func _draw_hero() -> void:
-	draw_rect(Rect2(hero + Vector2(-9, -3), Vector2(18, 6)), Color(0, 0, 0, 0.3))
+func _draw_hc() -> void:
+	draw_rect(Rect2(hc + Vector2(-9, -3), Vector2(18, 6)), Color(0, 0, 0, 0.3))
 	if hurt_t > 0.0 and int(hurt_t * 12.0) % 2 == 0:
 		return
 	var bob := -2.0 if (moving and int(walk_t) % 2 == 1) else 0.0
 	var flip := face.x < -0.2
-	var top := hero + Vector2(-10.0, -24.0 + bob)
+	var top := hc + Vector2(-10.0, -24.0 + bob)
 	for y in SPRITE.size():
 		var row: String = SPRITE[y]
 		for x in row.length():
@@ -1031,7 +1046,7 @@ func _draw_hero() -> void:
 	if slash_t > 0.0:
 		var a := face.angle()
 		var reach := 44.0
-		draw_arc(hero, reach, a - 1.1, a + 1.1, 16, Color(slash_col.r, slash_col.g, slash_col.b, slash_t / 0.2), 5.0)
+		draw_arc(hc, reach, a - 1.1, a + 1.1, 16, Color(slash_col.r, slash_col.g, slash_col.b, slash_t / 0.2), 5.0)
 
 
 func _sprite_color(ch: String) -> Color:
