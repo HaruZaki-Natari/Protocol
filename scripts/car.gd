@@ -17,6 +17,8 @@ var occupied := false
 var speed := 0.0
 var yaw := 0.0
 var wheel_angle := 0.0   # -1..1, what the steering wheel shows
+var _ram_t := 0.0        # RB in the car: a short ram burst
+var _ram_cd := 0.0
 
 var _sprite: Sprite3D
 var _smoke_t := 0.0
@@ -51,7 +53,13 @@ func _physics_process(delta: float) -> void:
 	var inp := _input_vec()
 	var gas := Input.is_action_pressed("btn_a")
 	var drift := Input.is_action_pressed("btn_x") and absf(speed) > 3.0
-	var throttle := maxf(inp.y, 1.0 if gas else 0.0)
+	if Input.is_action_just_pressed("btn_rb") and _ram_cd <= 0.0:
+		_ram_t = 0.6
+		_ram_cd = 2.0
+	_ram_t = maxf(0.0, _ram_t - delta)
+	_ram_cd = maxf(0.0, _ram_cd - delta)
+	var ramming := _ram_t > 0.0
+	var throttle := maxf(inp.y, 1.0 if gas or ramming else 0.0)
 	if throttle > 0.1:
 		speed += ACCEL * delta * throttle
 	elif inp.y < -0.1:
@@ -60,7 +68,7 @@ func _physics_process(delta: float) -> void:
 		speed = move_toward(speed, 0.0, FRICTION * delta)
 	if drift:
 		speed = move_toward(speed, 0.0, 3.0 * delta)
-	speed = clampf(speed, -REVERSE_SPEED, MAX_SPEED)
+	speed = clampf(speed, -REVERSE_SPEED, MAX_SPEED * (1.5 if ramming else 1.0))
 
 	# Steering: straight from the stick, or through a wheel that turns with the stick and eases back.
 	var steer := inp.x
@@ -81,7 +89,7 @@ func _physics_process(delta: float) -> void:
 	for i in get_slide_collision_count():
 		var c = get_slide_collision(i).get_collider()
 		if c and c.is_in_group("hittable") and hard:
-			c.take_damage(3, global_position)
+			c.take_damage(6 if ramming else 3, global_position)
 			speed *= 0.4
 			Vfx.sparks(get_parent(), global_position + Vector3(0, 0.6, 0))
 			Sfx.play_at(get_tree().root, "hurt", global_position, 0.1, -4.0)

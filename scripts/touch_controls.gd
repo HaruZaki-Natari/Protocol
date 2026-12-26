@@ -24,6 +24,14 @@ const BUTTON_LABELS := {"btn_a": "A", "btn_x": "X", "btn_y": "Y", "btn_rb": "RB"
 const PILL_LABELS := {"open_menu": "MENU", "open_map": "MAP", "btn_rt": "RT"}
 const CONTEXT_LABELS := {"car": "ENTER", "exit": "EXIT", "talk": "TALK", "vault": "HOLD", "doctor": "CLINIC", "shop": "SHOP", "": "Y"}
 
+const ICONS := {
+	"btn_a": "combat/fire",
+	"btn_x": "combat/dash",
+	"btn_rb": "combat/slash",
+	"open_menu": "hud_slots/menu",
+	"open_map": "hud_slots/map",
+}
+const CONTEXT_ICONS := {"car": "enter_car", "exit": "exit", "talk": "talk", "vault": "vault", "doctor": "clinic", "shop": "shop", "": "interact"}
 const BLUEPRINT := Color(0.55, 0.85, 1.0)      # outline colour, blueprint style
 const BLUEPRINT_DIM := Color(0.55, 0.85, 1.0, 0.35)
 
@@ -133,6 +141,34 @@ func _driven_car():
 	if pl == null:
 		return null
 	return pl.in_vehicle
+
+
+## Pixel-art icon for a control, or "" to fall back to the text label.
+func _icon_path(btn: String) -> String:
+	if btn == "btn_y":
+		return "world_interact/" + str(CONTEXT_ICONS.get(_context, "interact"))
+	if _driven_car() != null:
+		if btn == "btn_a":
+			return "vehicle/gas"
+		if btn == "btn_x":
+			return "vehicle/drift"
+		if btn == "btn_rb":
+			return "combat/ram"
+	return str(ICONS.get(btn, ""))
+
+
+static var _icon_cache := {}
+
+
+func _draw_icon(path: String, at: Vector2, radius: float, pressed: bool) -> void:
+	if not _icon_cache.has(path):
+		_icon_cache[path] = load("res://art/ui/icons/%s.png" % path) as Texture2D
+	var tex: Texture2D = _icon_cache[path]
+	if tex == null:
+		return
+	var c := _line()
+	var a := 1.0 if pressed else 0.9
+	draw_texture_rect(tex, Rect2(at - Vector2(radius, radius), Vector2(radius * 2.0, radius * 2.0)), false, Color(c.r, c.g, c.b, a))
 
 
 func _center(key: String) -> Vector2:
@@ -337,7 +373,11 @@ func _draw() -> void:
 			label = "GAS"
 		elif _driven_car() != null and btn == "btn_x":
 			label = "DRIFT"
-		_text_center(p, label, int(22 * s) if label.length() > 1 else int(28 * s))
+		var icon := _icon_path(btn)
+		if icon != "":
+			_draw_icon(icon, p, BTN_RADIUS * s * 0.74, pressed)
+		else:
+			_text_center(p, label, int(22 * s) if label.length() > 1 else int(28 * s))
 
 	for key in PILL_LABELS:
 		var s := TouchLayout.scale_of(key)
@@ -346,7 +386,10 @@ func _draw() -> void:
 		var rect := Rect2(_center(key) - half, half * 2.0)
 		draw_rect(rect, Color(0.05, 0.1, 0.14, 0.75 if pressed_pill else 0.5))
 		draw_rect(rect, _line(), false, 2.0)
-		_text_center(rect.get_center(), PILL_LABELS[key], int(20 * s))
+		if ICONS.has(key):
+			_draw_icon(str(ICONS[key]), rect.get_center(), half.y * 0.72, pressed_pill)
+		else:
+			_text_center(rect.get_center(), PILL_LABELS[key], int(20 * s))
 
 	if editing:
 		for key in TouchLayout.KEYS:
