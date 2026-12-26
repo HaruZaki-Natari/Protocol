@@ -15,6 +15,8 @@ const K_PARK := 2
 const K_BUILDING := 3
 const PLAYER_SCRIPT := preload("res://scripts/player.gd")
 const CLASS_SELECT_SCRIPT := preload("res://scripts/class_select.gd")
+const TITLE_SCRIPT := preload("res://scripts/title_screen.gd")
+const LOADING_SCRIPT := preload("res://scripts/loading_screen.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
@@ -27,6 +29,9 @@ var _chunks := {}          # Vector2i -> Node3D
 var _queue: Array = []     # Vector2i waiting to build
 var _shake := 0.0
 var _class_select = null
+var _title = null
+var _loading = null
+var _pending_def: Dictionary = {}
 var _road_mat: StandardMaterial3D
 var _side_mat: StandardMaterial3D
 var _park_mat: StandardMaterial3D
@@ -86,7 +91,15 @@ func _ready() -> void:
 	_camera.global_position = spawn_pos + Vector3(0.0, 20.8, 12.0)
 	_class_select = CLASS_SELECT_SCRIPT.new()
 	add_child(_class_select)
+	_class_select.visible = false
 	_class_select.chosen.connect(_on_class_chosen)
+	_loading = LOADING_SCRIPT.new()
+	add_child(_loading)
+	_loading.finished.connect(_on_loading_done)
+	_title = TITLE_SCRIPT.new()
+	add_child(_title)
+	_title.play_requested.connect(_on_play)
+	call_deferred("_set_hud", false)
 
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -197,13 +210,33 @@ func on_player_dead() -> void:
 		ui.show_message("You were knocked out. Pick a class to run again.")
 
 
+# Title -> class pick -> loading screen -> run.
+func _on_play() -> void:
+	_title.visible = false
+	_class_select.visible = true
+
+
 func _on_class_chosen(class_id: String) -> void:
 	for def in Classes.LIST:
 		if def["id"] == class_id:
-			player.setup(def)
+			_pending_def = def
+	_class_select.visible = false
+	_loading.start(_pending_def)
+
+
+func _on_loading_done() -> void:
+	player.setup(_pending_def)
 	player.place_at(spawn_pos)
 	kills = 0
-	_class_select.visible = false
+	_set_hud(true)
+
+
+## Hides the HUD and touch buttons on menus, and shows them during a run.
+func _set_hud(on: bool) -> void:
+	for n in get_tree().get_nodes_in_group("ui"):
+		n.visible = on
+	for n in get_tree().get_nodes_in_group("touch_controls"):
+		n.visible = on
 
 
 # ---------- chunk building ----------
