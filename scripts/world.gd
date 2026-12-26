@@ -25,6 +25,8 @@ const DIALOGUE_SCRIPT := preload("res://scripts/dialogue.gd")
 const WORLD_MAP_SCRIPT := preload("res://scripts/world_map.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
+const HOUSE_SCRIPT := preload("res://scripts/house.gd")
+const BANK_SCRIPT := preload("res://scripts/bank.gd")
 
 var kills := 0
 var money := 0
@@ -80,6 +82,9 @@ const SHOP_COLORS := [Color(0.95, 0.8, 0.2), Color(0.3, 0.9, 0.5), Color(0.95, 0
 var _used_names := {}
 var _shop_cache := {}
 var shops: Array = []
+var banks: Array = []
+var bank_done := {}          # Vector2i cell -> true once the bank was robbed
+var _gone := {}              # Vector2i cell -> true once the house was demolished
 var _tree_tex: Texture2D
 
 
@@ -267,7 +272,16 @@ func _load_chunk(c: Vector2i) -> void:
 
 ## True when the point is inside a building. Projectiles use this.
 func is_solid_at(p: Vector3) -> bool:
-	return kind_at(floori(p.x / CELL), floori(p.z / CELL)) == K_BUILDING
+	var gx := floori(p.x / CELL)
+	var gy := floori(p.z / CELL)
+	if _gone.has(Vector2i(gx, gy)):
+		return false
+	return kind_at(gx, gy) == K_BUILDING
+
+
+## Called by a house when it is demolished, so the rubble stops blocking and the house is not rebuilt.
+func mark_gone(gx: int, gy: int) -> void:
+	_gone[Vector2i(gx, gy)] = true
 
 
 func add_to_level(n: Node) -> void:
@@ -461,20 +475,27 @@ func _build_chunk(c: Vector2i) -> Node3D:
 					_flat(st_road, x0, z0, 0.0)
 					counts[0] += 1
 					var z := zone_at(gx, gy)
-					var h := building_height(gx, gy)
-					st_bld.set_color(ZONE_TINT[z])
-					_box(st_bld, x0, z0, h)
-					counts[3] += 1
-					var shape := BoxShape3D.new()
-					shape.size = Vector3(CELL, h, CELL)
-					var col := CollisionShape3D.new()
-					col.shape = shape
-					col.position = Vector3(x0 + CELL * 0.5, h * 0.5, z0 + CELL * 0.5)
-					body.add_child(col)
-					if (z == Z_DOWNTOWN or z == Z_STRIP) and _h(gx, gy, 31) < 0.12 and kind_at(gx, gy + 1) == K_SIDEWALK:
-						var info := _shop_at(gx, gy)
-						if not info.is_empty():
-							spawns.append({"type": "shop", "pos": Vector3(x0, 0.0, z0), "info": info, "h": h})
+					var center := Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)
+					if z == Z_RESIDENTIAL:
+						if not _gone.has(Vector2i(gx, gy)):
+							spawns.append({"type": "house", "pos": center, "gx": gx, "gy": gy})
+					else:
+						var h := building_height(gx, gy)
+						st_bld.set_color(ZONE_TINT[z])
+						_box(st_bld, x0, z0, h)
+						counts[3] += 1
+						var shape := BoxShape3D.new()
+						shape.size = Vector3(CELL, h, CELL)
+						var col := CollisionShape3D.new()
+						col.shape = shape
+						col.position = Vector3(x0 + CELL * 0.5, h * 0.5, z0 + CELL * 0.5)
+						body.add_child(col)
+						if z == Z_DOWNTOWN and _h(gx, gy, 61) < 0.03 and kind_at(gx, gy + 1) == K_SIDEWALK:
+							spawns.append({"type": "bank", "key": Vector2i(gx, gy), "pos": center, "h": h})
+						elif (z == Z_DOWNTOWN or z == Z_STRIP) and _h(gx, gy, 31) < 0.12 and kind_at(gx, gy + 1) == K_SIDEWALK:
+							var info := _shop_at(gx, gy)
+							if not info.is_empty():
+								spawns.append({"type": "shop", "pos": Vector3(x0, 0.0, z0), "info": info, "h": h})
 
 	var mats := [_road_mat, _side_mat, _park_mat, _bld_mat]
 	var sts := [st_road, st_side, st_park, st_bld]
@@ -492,6 +513,15 @@ func _build_chunk(c: Vector2i) -> Node3D:
 				root.add_child(_make_tree(sp["pos"]))
 			"shop":
 				_make_shop(root, sp["pos"], sp["info"], sp["h"])
+			"house":
+				var hs = HOUSE_SCRIPT.new()
+				root.add_child(hs)
+				hs.position = sp["pos"]
+				hs.setup(sp["gx"], sp["gy"], self)
+			"bank":
+				var bk = BANK_SCRIPT.new()
+				root.add_child(bk)
+				bk.setup(sp["key"], sp["pos"], sp["h"], self)
 			"car":
 				var car = CAR_SCRIPT.new()
 				root.add_child(car)

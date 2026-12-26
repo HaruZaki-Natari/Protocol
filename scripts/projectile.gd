@@ -4,6 +4,7 @@ extends Node3D
 
 const SPEED := 18.0
 const HIT_RADIUS := 0.7
+const HOUSE_RADIUS := 1.5   # houses are big and stop bolts at their walls, so they count from further out
 
 var dir := Vector3(0.0, 0.0, -1.0)
 var damage := 1
@@ -30,14 +31,14 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	global_position += dir * SPEED * delta
 	_life -= delta
-	if _life <= 0.0 or (world and world.is_solid_at(global_position)):
-		queue_free()
-		return
 	for e in get_tree().get_nodes_in_group("hittable"):
 		var d: Vector3 = e.global_position - global_position
 		d.y = 0.0
-		if d.length() < HIT_RADIUS:
+		var r: float = HOUSE_RADIUS if e.is_in_group("house") else HIT_RADIUS
+		if d.length() < r:
 			Vfx.sparks(get_parent(), global_position)
 			e.take_damage(damage, global_position - dir)
 			queue_free()
 			return
+	if _life <= 0.0 or (world and world.is_solid_at(global_position)):
+		queue_free()

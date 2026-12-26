@@ -114,6 +114,10 @@ func _draw_dots() -> void:
 	for s in world.shops:
 		var q: Vector2 = to_view.call(s["pos"])
 		_view.draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), s["color"])
+	for b in world.banks:
+		if is_instance_valid(b):
+			var bq: Vector2 = to_view.call(b.global_position)
+			_view.draw_rect(Rect2(bq - Vector2(4, 4), Vector2(8, 8)), Color(1.0, 0.82, 0.3))
 	if world.missions and not world.missions.current.is_empty():
 		var mq: Vector2 = to_view.call(world.missions.current["pos"])
 		_view.draw_arc(mq, 6.0, 0.0, TAU, 24, Color(1.0, 0.85, 0.3), 2.0)
