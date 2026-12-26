@@ -5,6 +5,7 @@ extends CanvasLayer
 ## Opened from the pause menu. B, Esc or CLOSE goes back to the pause menu.
 
 const SKILLS := preload("res://scripts/skills.gd")
+const MUTATIONS := preload("res://scripts/mutations.gd")
 
 var world = null
 
@@ -58,7 +59,7 @@ func _ready() -> void:
 	_tabs = HBoxContainer.new()
 	_tabs.add_theme_constant_override("separation", 10)
 	col.add_child(_tabs)
-	for t in ["STATUS", "SKILLS", "BAG"]:
+	for t in ["STATUS", "SKILLS", "BAG", "CLINIC"]:
 		var b := _button(t, 22, Vector2(200.0, 60.0))
 		b.pressed.connect(_set_tab.bind(t))
 		b.set_meta("tab", t)
@@ -78,10 +79,12 @@ func _ready() -> void:
 	col.add_child(close)
 
 
-func open() -> void:
+func open(tab: String = "") -> void:
 	_open = true
 	visible = true
 	get_tree().paused = true
+	if tab != "":
+		_tab = tab
 	_rebuild()
 
 
@@ -117,6 +120,8 @@ func _rebuild() -> void:
 			_build_skills()
 		"BAG":
 			_build_bag()
+		"CLINIC":
+			_build_clinic()
 
 
 func _build_status() -> void:
@@ -188,6 +193,46 @@ func _build_bag() -> void:
 		sb.set_corner_radius_all(6)
 		slot.add_theme_stylebox_override("panel", sb)
 		grid.add_child(slot)
+
+
+func _build_clinic() -> void:
+	var cash := Label.new()
+	cash.text = "CASH   $%d" % world.money
+	cash.add_theme_font_size_override("font_size", 26)
+	cash.add_theme_color_override("font_color", GOLD)
+	_body.add_child(cash)
+	var note := Label.new()
+	note.text = "The doctor asks no questions. One mutation per run. Evolve it once more for a bigger body."
+	note.add_theme_font_size_override("font_size", 16)
+	note.add_theme_color_override("font_color", DIM)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	_body.add_child(note)
+	for m in MUTATIONS.LIST:
+		var taken: bool = world.mutation_id == m["id"]
+		var label := "%s%s   $%d   %s" % [m["name"], "  (TAKEN)" if taken else "", m["cost"], m["desc"]]
+		var b := _button(label, 20, Vector2(0.0, 58.0))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.disabled = world.mutation_id != "" or world.money < int(m["cost"])
+		b.pressed.connect(_clinic_buy.bind(m["id"]))
+		_body.add_child(b)
+	var ev := MUTATIONS.EVOLVE
+	var done: bool = world.evolved
+	var ev_label := "%s%s   $%d   %s" % [ev["name"], "  (DONE)" if done else "", ev["cost"], ev["desc"]]
+	var eb := _button(ev_label, 20, Vector2(0.0, 58.0))
+	eb.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	eb.disabled = done or world.mutation_id == "" or world.money < int(ev["cost"])
+	eb.pressed.connect(_clinic_evolve)
+	_body.add_child(eb)
+
+
+func _clinic_buy(id: String) -> void:
+	world.buy_mutation(id)
+	_rebuild()
+
+
+func _clinic_evolve() -> void:
+	world.buy_evolve()
+	_rebuild()
 
 
 func _row(k: String, v: String) -> Control:

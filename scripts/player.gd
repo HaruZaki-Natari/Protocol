@@ -91,6 +91,12 @@ func max_hp() -> int:
 	return max_hp_v
 
 
+## Look from mutations: tint and body size.
+func set_look(tint: Color, body_scale: float) -> void:
+	_sprite.modulate = tint
+	_sprite.pixel_size = 0.017 * body_scale
+
+
 ## Applies skill-tree changes on top of the class base stats. Called after setup and after each purchase.
 func apply_mods(m: Dictionary) -> void:
 	if _base.is_empty():

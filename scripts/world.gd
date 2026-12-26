@@ -29,11 +29,16 @@ const HOUSE_SCRIPT := preload("res://scripts/house.gd")
 const BANK_SCRIPT := preload("res://scripts/bank.gd")
 const CHARACTER_SCRIPT := preload("res://scripts/character_menu.gd")
 const SKILLS := preload("res://scripts/skills.gd")
+const MUTATIONS := preload("res://scripts/mutations.gd")
+const CLINIC_SCRIPT := preload("res://scripts/clinic.gd")
 
 var kills := 0
 var skill_points := 0
 var skill_levels := {}
 var _char = null
+var _clinic = null
+var mutation_id := ""
+var evolved := false
 var money := 0
 var rep := Reputation.new()
 var missions = null
@@ -209,6 +214,10 @@ func _ready() -> void:
 	_char = CHARACTER_SCRIPT.new()
 	_char.world = self
 	add_child(_char)
+	_clinic = CLINIC_SCRIPT.new()
+	_clinic.world = self
+	_clinic.position = Vector3(9.0, 0.0, 3.0)
+	add_child(_clinic)
 	_edit_bar = EDIT_SCRIPT.new()
 	_edit_bar.world = self
 	add_child(_edit_bar)
@@ -320,9 +329,51 @@ func buy_skill(id: String) -> bool:
 		return false
 	skill_points -= 1
 	skill_levels[id] = lv + 1
-	if player:
-		player.apply_mods(SKILLS.mods(skill_levels))
+	_apply_mods()
 	return true
+
+
+## Skills + mutation + evolution, combined into one set of stat changes.
+func _full_mods() -> Dictionary:
+	var m: Dictionary = SKILLS.mods(skill_levels)
+	var x: Dictionary = MUTATIONS.mods(mutation_id, evolved)
+	for k in m:
+		m[k] = m[k] + x[k]
+	return m
+
+
+func _apply_mods() -> void:
+	if player == null:
+		return
+	player.apply_mods(_full_mods())
+	player.set_look(MUTATIONS.tint(mutation_id), MUTATIONS.body_scale(evolved))
+
+
+## Clinic: buy one mutation for the run. Returns false if the cash is short or one is already taken.
+func buy_mutation(id: String) -> bool:
+	var m: Dictionary = MUTATIONS.find(id)
+	if m.is_empty() or mutation_id != "" or money < int(m["cost"]):
+		return false
+	money -= int(m["cost"])
+	mutation_id = id
+	_apply_mods()
+	return true
+
+
+## Clinic: evolve the mutation once. Needs a mutation first and enough cash.
+func buy_evolve() -> bool:
+	if mutation_id == "" or evolved or money < int(MUTATIONS.EVOLVE["cost"]):
+		return false
+	money -= int(MUTATIONS.EVOLVE["cost"])
+	evolved = true
+	_apply_mods()
+	return true
+
+
+func open_clinic() -> void:
+	_pause.visible = false
+	_pause._open = false
+	_char.open("CLINIC")
 
 
 func character_open() -> bool:
@@ -338,6 +389,8 @@ func context_action() -> String:
 		return "exit"
 	if nearest_car(player.global_position, 2.4) != null:
 		return "car"
+	if _clinic != null and _clinic.global_position.distance_to(player.global_position) < 2.8:
+		return "doctor"
 	if missions != null:
 		for g in missions.givers:
 			if g["node"].global_position.distance_to(player.global_position) < 2.8:
@@ -435,7 +488,9 @@ func _on_loading_done() -> void:
 	kills = 0
 	skill_points = 0
 	skill_levels = {}
-	player.apply_mods(SKILLS.mods(skill_levels))
+	mutation_id = ""
+	evolved = false
+	_apply_mods()
 	money = 0
 	rep = Reputation.new()
 	missions.cancel()

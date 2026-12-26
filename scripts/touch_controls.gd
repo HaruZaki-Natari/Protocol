@@ -22,7 +22,7 @@ const BUTTON_COLORS := {
 }
 const BUTTON_LABELS := {"btn_a": "A", "btn_x": "X", "btn_y": "Y", "btn_rb": "RB"}
 const PILL_LABELS := {"open_menu": "MENU", "open_map": "MAP", "btn_rt": "RT"}
-const CONTEXT_LABELS := {"car": "ENTER", "exit": "EXIT", "talk": "TALK", "vault": "HOLD", "": "Y"}
+const CONTEXT_LABELS := {"car": "ENTER", "exit": "EXIT", "talk": "TALK", "vault": "HOLD", "doctor": "CLINIC", "": "Y"}
 
 const BLUEPRINT := Color(0.55, 0.85, 1.0)      # outline colour, blueprint style
 const BLUEPRINT_DIM := Color(0.55, 0.85, 1.0, 0.35)
