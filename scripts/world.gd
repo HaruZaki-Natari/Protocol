@@ -17,6 +17,8 @@ const PLAYER_SCRIPT := preload("res://scripts/player.gd")
 const CLASS_SELECT_SCRIPT := preload("res://scripts/class_select.gd")
 const TITLE_SCRIPT := preload("res://scripts/title_screen.gd")
 const LOADING_SCRIPT := preload("res://scripts/loading_screen.gd")
+const PAUSE_SCRIPT := preload("res://scripts/pause_menu.gd")
+const EDIT_SCRIPT := preload("res://scripts/edit_toolbar.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
@@ -32,6 +34,9 @@ var _class_select = null
 var _title = null
 var _loading = null
 var _pending_def: Dictionary = {}
+var _pause = null
+var _edit_bar = null
+var editing_layout := false
 var _road_mat: StandardMaterial3D
 var _side_mat: StandardMaterial3D
 var _park_mat: StandardMaterial3D
@@ -99,6 +104,12 @@ func _ready() -> void:
 	_title = TITLE_SCRIPT.new()
 	add_child(_title)
 	_title.play_requested.connect(_on_play)
+	_pause = PAUSE_SCRIPT.new()
+	_pause.world = self
+	add_child(_pause)
+	_edit_bar = EDIT_SCRIPT.new()
+	_edit_bar.world = self
+	add_child(_edit_bar)
 	call_deferred("_set_hud", false)
 
 	for dy in range(-1, 2):
@@ -236,7 +247,41 @@ func _set_hud(on: bool) -> void:
 	for n in get_tree().get_nodes_in_group("ui"):
 		n.visible = on
 	for n in get_tree().get_nodes_in_group("touch_controls"):
-		n.visible = on
+		if n.has_method("set_active"):
+			n.set_active(on)
+		else:
+			n.visible = on
+
+
+func in_run() -> bool:
+	return player != null and player.active and not editing_layout
+
+
+## Pause -> Edit buttons: the world stays paused while the player moves the controls.
+func start_edit_mode() -> void:
+	editing_layout = true
+	get_tree().paused = true
+	var touch = get_tree().get_first_node_in_group("touch_controls")
+	if touch:
+		touch.start_edit()
+	_edit_bar.show_for(touch)
+
+
+func end_edit() -> void:
+	editing_layout = false
+	get_tree().paused = false
+
+
+## Pause -> Back to title: ends the run and returns to the title screen.
+func return_to_title() -> void:
+	get_tree().paused = false
+	if player.in_vehicle != null:
+		exit_car()
+	player.reset_for_new_run()
+	_class_select.visible = false
+	_loading.visible = false
+	_set_hud(false)
+	_title.visible = true
 
 
 # ---------- chunk building ----------
