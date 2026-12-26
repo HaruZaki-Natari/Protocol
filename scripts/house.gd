@@ -67,27 +67,53 @@ func setup(cx: int, cy: int, w) -> void:
 	add_to_group("hittable")
 	add_to_group("house")
 
+	# Walls are built per side (N, S, W, E) so a side can be smashed open on its own.
 	var body := StaticBody3D.new()
 	add_child(body)
-	for f in floors:
-		var shp := BoxShape3D.new()
-		shp.size = Vector3(CELL * S, FH, CELL * S)
-		var col := CollisionShape3D.new()
-		col.shape = shp
-		col.position = Vector3(0.0, f * FH + FH * 0.5, 0.0)
-		body.add_child(col)
-		_floor_cols.append(col)
-
 	var mat := _shared_mat()
 	for f in floors:
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_build_floor(st, f)
-		st.set_material(mat)
-		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		add_child(mi)
-		_floor_nodes.append(mi)
+		var root := Node3D.new()
+		add_child(root)
+		var interior := SurfaceTool.new()
+		interior.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var sides := {}
+		for k in SIDES:
+			sides[k] = SurfaceTool.new()
+			sides[k].begin(Mesh.PRIMITIVE_TRIANGLES)
+		var walls: Array = _build_floor(interior, sides, f)
+		interior.set_material(mat)
+		var imi := MeshInstance3D.new()
+		imi.mesh = interior.commit()
+		root.add_child(imi)
+		var cols: Array = []
+		var side_nodes := {}
+		var side_cols := {}
+		for k in SIDES:
+			sides[k].set_material(mat)
+			var smi := MeshInstance3D.new()
+			smi.mesh = sides[k].commit()
+			root.add_child(smi)
+			side_nodes[k] = smi
+			for box in _side_boxes(k, f):
+				var col := _box_shape(body, box)
+				cols.append(col)
+				if box.has("main"):
+					if not side_cols.has(k):
+						side_cols[k] = []
+					side_cols[k].append(col)
+		# Interior walls block too, so rooms feel like rooms.
+		for w in walls:
+			var x0c := (float(w[0]) - 1.0) * S
+			var z0c := (float(w[1]) - 1.0) * S
+			var x1c := (float(w[2]) - 1.0) * S
+			var z1c := (float(w[3]) - 1.0) * S
+			var box := {"pos": Vector3((x0c + x1c) * 0.5, f * FH + FH * 0.5, (z0c + z1c) * 0.5),
+				"size": Vector3(maxf(0.05, x1c - x0c), FH, maxf(0.05, z1c - z0c))}
+			cols.append(_box_shape(body, box))
+		_floor_nodes.append(root)
+		_floor_cols.append(cols)
+		_side_nodes.append(side_nodes)
+		_side_cols.append(side_cols)
 
 	var rs := SurfaceTool.new()
 	rs.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -103,6 +129,130 @@ func setup(cx: int, cy: int, w) -> void:
 	# Roofless cutaway: the rooms are always visible from above. The roof is kept for the pop effect.
 	_roof_node.visible = false
 	add_child(_roof_node)
+
+
+const SIDES := ["N", "S", "W", "E"]
+const SIDE_T := W * S      # wall thickness in world units
+
+var _side_nodes: Array = []   # per floor: side key -> MeshInstance3D
+var _side_cols: Array = []    # per floor: side key -> Array of CollisionShape3D for that side
+var _breached: Array = []     # side keys already smashed open
+
+
+## Collider boxes for one exterior side on floor f. The ground-floor south side has a door gap.
+func _side_boxes(k: String, f: int) -> Array:
+	var y := f * FH + FH * 0.5
+	var edge := HALF - SIDE_T * 0.5
+	var full := HALF * 2.0
+	var out: Array = []
+	match k:
+		"N":
+			out.append({"main": true, "pos": Vector3(0.0, y, -edge), "size": Vector3(full, FH, SIDE_T)})
+		"W":
+			out.append({"main": true, "pos": Vector3(-edge, y, 0.0), "size": Vector3(SIDE_T, FH, full)})
+		"E":
+			out.append({"main": true, "pos": Vector3(edge, y, 0.0), "size": Vector3(SIDE_T, FH, full)})
+		"S":
+			if f == 0:
+				# Ground floor: the front door sits in a gap at plan x 0.84..1.16 (world -0.32..0.32).
+				var d0 := (0.84 - 1.0) * S
+				var d1 := (1.16 - 1.0) * S
+				out.append({"main": true, "pos": Vector3((-HALF + d0) * 0.5, y, edge), "size": Vector3(d0 + HALF, FH, SIDE_T)})
+				out.append({"main": true, "pos": Vector3((HALF + d1) * 0.5, y, edge), "size": Vector3(HALF - d1, FH, SIDE_T)})
+				# The closed door blocks the gap until the side is smashed.
+				out.append({"main": true, "pos": Vector3(0.0, f * FH + 0.4 + SLAB * 0.5, edge), "size": Vector3(d1 - d0, 0.8, SIDE_T * 0.6)})
+			else:
+				out.append({"main": true, "pos": Vector3(0.0, y, edge), "size": Vector3(full, FH, SIDE_T)})
+	return out
+
+
+func _box_shape(body: StaticBody3D, box: Dictionary) -> CollisionShape3D:
+	var shp := BoxShape3D.new()
+	shp.size = box["size"]
+	var col := CollisionShape3D.new()
+	col.shape = shp
+	col.position = box["pos"]
+	body.add_child(col)
+	return col
+
+
+func _side_dir(k: String) -> Vector3:
+	match k:
+		"N":
+			return Vector3(0.0, 0.0, -1.0)
+		"S":
+			return Vector3(0.0, 0.0, 1.0)
+		"W":
+			return Vector3(-1.0, 0.0, 0.0)
+	return Vector3(1.0, 0.0, 0.0)
+
+
+## The side of the house that faces point p (world space), among the sides still standing.
+func _nearest_side(p: Vector3) -> String:
+	var local := to_local(p)
+	local.y = 0.0
+	if local.length() < 0.01:
+		return ""
+	var best := ""
+	var best_score := -2.0
+	for k in SIDES:
+		if _breached.has(k):
+			continue
+		var score := _side_dir(k).dot(local.normalized())
+		if score > best_score:
+			best_score = score
+			best = k
+	return best
+
+
+## Smashes one side open: its walls on every floor fall, the collider is removed, rubble flies out.
+func _breach(k: String) -> void:
+	_breached.append(k)
+	for f in _side_nodes.size():
+		var smi = _side_nodes[f].get(k)
+		if _side_cols[f].has(k):
+			for col in _side_cols[f][k]:
+				if is_instance_valid(col):
+					col.set_deferred("disabled", true)
+		if smi != null and is_instance_valid(smi):
+			_side_nodes[f].erase(k)
+			var tw := smi.create_tween()
+			tw.tween_property(smi, "position:y", -FH * 1.5, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.tween_callback(smi.queue_free)
+	var at := global_position + _side_dir(k) * HALF + Vector3(0.0, 0.9, 0.0)
+	Vfx.burst(get_parent(), at, _wall_col, 26, 5.0, -9.0, 0.7, 0.16)
+	Vfx.burst(get_parent(), at, Color(0.86, 0.86, 0.82), 16, 3.0, -4.0, 1.0, 0.22)
+	Vfx.burst(get_parent(), at, Color(0.55, 0.55, 0.58, 0.8), 10, 1.5, -0.8, 1.4, 0.4)
+	for i in 12:
+		_spawn_rubble(at, k)
+	Sfx.play_at(get_tree().root, "hit", at, 0.2, -1.0)
+	if world:
+		world.shake(0.3)
+		world.show_message("WALL SMASHED")
+
+
+## One chunk of wall that flies out of the breach, bounces on the street and fades away.
+func _spawn_rubble(at: Vector3, k: String) -> void:
+	var rb := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	var s := _rng.randf_range(0.14, 0.34)
+	bm.size = Vector3(s, _rng.randf_range(0.1, 0.22), s * _rng.randf_range(0.8, 1.3))
+	rb.mesh = bm
+	var m := StandardMaterial3D.new()
+	m.albedo_color = _wall_col.darkened(_rng.randf_range(0.0, 0.25)) if _rng.randf() < 0.7 else BRICK
+	m.roughness = 1.0
+	rb.material_override = m
+	var parent := get_parent()
+	parent.add_child(rb)
+	var out := _side_dir(k) * _rng.randf_range(1.2, 3.0)
+	var start := at + Vector3(_rng.randf_range(-0.6, 0.6), _rng.randf_range(0.0, 0.6), _rng.randf_range(-0.6, 0.6))
+	rb.global_position = start
+	var land := start + out + Vector3(_rng.randf_range(-0.8, 0.8), -start.y + 0.1, _rng.randf_range(-0.8, 0.8))
+	var tw := rb.create_tween()
+	tw.tween_property(rb, "global_position", land, 0.6).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(rb, "rotation:y", _rng.randf() * TAU, 0.6)
+	tw.tween_interval(2.0)
+	tw.tween_callback(rb.queue_free)
 
 
 ## Fades the roof out while the player is inside or right next to the house, so the rooms show.
@@ -160,7 +310,7 @@ func _fur(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float,
 
 
 ## One floor: a generated layout of 3 to 6 rooms with doorway gaps, then the walls, then furniture.
-func _build_floor(st: SurfaceTool, f: int) -> void:
+func _build_floor(st: SurfaceTool, sides: Dictionary, f: int) -> Array:
 	var base := f * FH
 	if f > 0:
 		_cb(st, 0, base, 0, CELL, base + SLAB, CELL, DARK_SLAB)
@@ -173,9 +323,10 @@ func _build_floor(st: SurfaceTool, f: int) -> void:
 	# Thin trim along each interior wall, so the rooms read as walled rooms from above.
 	for w in plan["walls"]:
 		_cb(st, w[0] - 0.02, base + SLAB, w[1] - 0.02, w[2] + 0.02, base + SLAB + 0.05, w[3] + 0.02, wi.darkened(0.25))
-	_exterior(st, base, f == 0)
+	_exterior(sides, base, f == 0)
 	for r in plan["rooms"]:
 		_furnish(st, r, base)
+	return plan["walls"]
 
 
 const WALL_T := 0.12
@@ -292,35 +443,38 @@ func _room_floor(st: SurfaceTool, r: Array, base: float) -> void:
 			_cb(st, x0, y0, z0, x1, y1, z1, CARPETS[_rng.randi() % CARPETS.size()])
 
 
-func _exterior(st: SurfaceTool, base: float, ground: bool) -> void:
+func _exterior(sides: Dictionary, base: float, ground: bool) -> void:
 	var y0 := base + SLAB
 	var y1 := base + FH
 	var wc := _wall_col
-	_cb(st, 0, y0, 0, CELL, y1, W, wc)
-	_cb(st, 0, y0, 0, W, y1, CELL, wc)
-	_cb(st, CELL - W, y0, 0, CELL, y1, CELL, wc)
+	var n: SurfaceTool = sides["N"]
+	var w: SurfaceTool = sides["W"]
+	var e: SurfaceTool = sides["E"]
+	var s: SurfaceTool = sides["S"]
+	_cb(n, 0, y0, 0, CELL, y1, W, wc)
+	_cb(w, 0, y0, 0, W, y1, CELL, wc)
+	_cb(e, CELL - W, y0, 0, CELL, y1, CELL, wc)
 	if ground:
-		_cb(st, 0, y0, CELL - W, 0.84, y1, CELL, wc)
-		_cb(st, 1.16, y0, CELL - W, CELL, y1, CELL, wc)
-		_cb(st, 0.84, y0 + 0.8, CELL - W, 1.16, y1, CELL, wc)
-		_cb(st, 0.86, y0, CELL - W + 0.02, 1.14, y0 + 0.8, CELL - 0.02, WOOD_DARK)
+		_cb(s, 0, y0, CELL - W, 0.84, y1, CELL, wc)
+		_cb(s, 1.16, y0, CELL - W, CELL, y1, CELL, wc)
+		_cb(s, 0.84, y0 + 0.8, CELL - W, 1.16, y1, CELL, wc)
+		_cb(s, 0.86, y0, CELL - W + 0.02, 1.14, y0 + 0.8, CELL - 0.02, WOOD_DARK)
 	else:
-		_cb(st, 0, y0, CELL - W, CELL, y1, CELL, wc)
+		_cb(s, 0, y0, CELL - W, CELL, y1, CELL, wc)
 	# Windows: thin glass panes proud of the walls.
 	var wy0 := y0 + 0.35
 	var wy1 := y0 + 0.75
-	_cb(st, 0.3, wy0, -0.01, 0.7, wy1, W + 0.01, GLASS)
-	_cb(st, 1.3, wy0, -0.01, 1.7, wy1, W + 0.01, GLASS)
-	_cb(st, -0.01, wy0, 0.7, W + 0.01, wy1, 1.3, GLASS)
-	_cb(st, CELL - W - 0.01, wy0, 0.7, CELL + 0.01, wy1, 1.3, GLASS)
+	_cb(n, 0.3, wy0, -0.01, 0.7, wy1, W + 0.01, GLASS)
+	_cb(n, 1.3, wy0, -0.01, 1.7, wy1, W + 0.01, GLASS)
+	_cb(w, -0.01, wy0, 0.7, W + 0.01, wy1, 1.3, GLASS)
+	_cb(e, CELL - W - 0.01, wy0, 0.7, CELL + 0.01, wy1, 1.3, GLASS)
 	if ground:
-		_cb(st, 0.1, wy0, CELL - W - 0.01, 0.5, wy1, CELL + 0.01, GLASS)
+		_cb(s, 0.1, wy0, CELL - W - 0.01, 0.5, wy1, CELL + 0.01, GLASS)
 	else:
-		_cb(st, 0.3, wy0, CELL - W - 0.01, 0.7, wy1, CELL + 0.01, GLASS)
-		_cb(st, 1.3, wy0, CELL - W - 0.01, 1.7, wy1, CELL + 0.01, GLASS)
+		_cb(s, 0.3, wy0, CELL - W - 0.01, 0.7, wy1, CELL + 0.01, GLASS)
+		_cb(s, 1.3, wy0, CELL - W - 0.01, 1.7, wy1, CELL + 0.01, GLASS)
 
 
-## Furniture for one room. Coordinates are inside the room, with a margin from the walls.
 func _furnish(st: SurfaceTool, r: Array, base: float) -> void:
 	var y := base + SLAB + 0.02
 	var m := 0.14
@@ -486,6 +640,13 @@ func take_damage(amount: int, from: Vector3) -> void:
 	if _stage < 2 and floors > 1 and frac >= 0.7:
 		_stage = 2
 		_drop_top()
+	# Each quarter of the health gone smashes one more side open, nearest to the attacker first.
+	var want := mini(3, int(floor(frac * 4.0)))
+	while _breached.size() < want:
+		var k := _nearest_side(from)
+		if k == "":
+			break
+		_breach(k)
 	if _dmg >= _hp_max:
 		_destroy()
 
@@ -510,7 +671,8 @@ func _drop_top() -> void:
 		return
 	var mi = _floor_nodes[top]
 	_floor_nodes[top] = null
-	_floor_cols[top].set_deferred("disabled", true)
+	for c in _floor_cols[top]:
+		c.set_deferred("disabled", true)
 	floors -= 1
 	Vfx.burst(get_parent(), global_position + Vector3(0.0, top * FH + 0.5, 0.0), _wall_col, 20, 4.0, -9.0, 0.6, 0.16)
 	var tw := create_tween()
@@ -526,8 +688,9 @@ func _destroy() -> void:
 	remove_from_group("house")
 	if world:
 		world.mark_gone(gx, gy)
-	for c in _floor_cols:
-		c.set_deferred("disabled", true)
+	for cols in _floor_cols:
+		for c in cols:
+			c.set_deferred("disabled", true)
 	var i := 0
 	for mi in _floor_nodes:
 		if mi == null:
