@@ -14,6 +14,7 @@ const K_SIDEWALK := 1
 const K_PARK := 2
 const K_BUILDING := 3
 const PLAYER_SCRIPT := preload("res://scripts/player.gd")
+const CLASS_SELECT_SCRIPT := preload("res://scripts/class_select.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
@@ -25,6 +26,7 @@ var _camera: Camera3D
 var _chunks := {}          # Vector2i -> Node3D
 var _queue: Array = []     # Vector2i waiting to build
 var _shake := 0.0
+var _class_select = null
 var _road_mat: StandardMaterial3D
 var _side_mat: StandardMaterial3D
 var _park_mat: StandardMaterial3D
@@ -80,7 +82,11 @@ func _ready() -> void:
 	player = PLAYER_SCRIPT.new()
 	add_child(player)
 	player.place_at(spawn_pos)
+	player.active = false
 	_camera.global_position = spawn_pos + Vector3(0.0, 20.8, 12.0)
+	_class_select = CLASS_SELECT_SCRIPT.new()
+	add_child(_class_select)
+	_class_select.chosen.connect(_on_class_chosen)
 
 	for dy in range(-1, 2):
 		for dx in range(-1, 2):
@@ -183,10 +189,21 @@ func exit_car() -> void:
 
 func on_player_dead() -> void:
 	player.reset_for_new_run()
-	player.place_at(spawn_pos)
+	if player.in_vehicle != null:
+		exit_car()
+	_class_select.visible = true
 	var ui = get_tree().get_first_node_in_group("ui")
 	if ui:
-		ui.show_message("You were knocked out.")
+		ui.show_message("You were knocked out. Pick a class to run again.")
+
+
+func _on_class_chosen(class_id: String) -> void:
+	for def in Classes.LIST:
+		if def["id"] == class_id:
+			player.setup(def)
+	player.place_at(spawn_pos)
+	kills = 0
+	_class_select.visible = false
 
 
 # ---------- chunk building ----------

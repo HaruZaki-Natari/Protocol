@@ -6,6 +6,7 @@ const SPEED := 18.0
 const HIT_RADIUS := 0.7
 
 var dir := Vector3(0.0, 0.0, -1.0)
+var damage := 1
 var world = null
 var _life := 1.1
 
@@ -37,6 +38,6 @@ func _process(delta: float) -> void:
 		d.y = 0.0
 		if d.length() < HIT_RADIUS:
 			Vfx.sparks(get_parent(), global_position)
-			e.take_damage(1, global_position - dir)
+			e.take_damage(damage, global_position - dir)
 			queue_free()
 			return

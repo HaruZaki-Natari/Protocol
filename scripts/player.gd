@@ -2,24 +2,30 @@ extends CharacterBody3D
 
 ## The hero, on foot or in a car. Left stick / WASD move, A or mouse fire, RB slash,
 ## X dash, Y get in or out of a nearby car. Walking leaves dust puffs.
+## Stats come from the class picked at the start of the run (see classes.gd).
 
-const SPEED_WALK := 3.0
-const SPEED_RUN := 6.0
-const DASH_SPEED := 14.0
+const BASE_WALK := 3.0
+const BASE_RUN := 6.0
+const BASE_DASH := 14.0
 const DASH_TIME := 0.2
-const DASH_COOLDOWN := 0.7
-const FIRE_COOLDOWN := 0.26
+const FIRE_MIN_CD := 0.1
 const MELEE_COOLDOWN := 0.42
-const MAX_HP := 5
 const INVULN_TIME := 0.8
 const DEADZONE := 0.12
 const ENTER_DIST := 2.4
 const PROJECTILE_SCRIPT := preload("res://scripts/projectile.gd")
 
-var hp := MAX_HP
+var hp := 5
+var max_hp_v := 5
+var active := false
 var facing := Vector3(0.0, 0.0, -1.0)
 var in_vehicle = null
 
+var _speed_mult := 1.0
+var _fire_cd_base := 0.26
+var _fire_dmg := 1
+var _melee_dmg := 2
+var _dash_cd_base := 0.7
 var _dash_t := 0.0
 var _dash_cd := 0.0
 var _fire_cd := 0.0
@@ -28,7 +34,6 @@ var _inv_t := 0.0
 var _knock := Vector3.ZERO
 var _dust_t := 0.0
 var _sprite: Sprite3D
-var _col: CollisionShape3D
 var _world = null
 var _touch = null
 var _anim := 0.0
@@ -40,13 +45,12 @@ func _ready() -> void:
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.35
 	shape.height = 1.0
-	_col = CollisionShape3D.new()
-	_col.shape = shape
-	_col.position.y = 0.5
-	add_child(_col)
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position.y = 0.5
+	add_child(col)
 
 	_sprite = Sprite3D.new()
-	_sprite.texture = load("res://art/game/hero.png") as Texture2D
 	_sprite.pixel_size = 0.017
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -55,6 +59,23 @@ func _ready() -> void:
 	_sprite.position.y = 0.8
 	add_child(_sprite)
 	_world = get_tree().get_first_node_in_group("world")
+	setup(Classes.LIST[0])
+
+
+## Applies a class from classes.gd and enables control.
+func setup(def: Dictionary) -> void:
+	_sprite.texture = load(def["sprite"]) as Texture2D
+	max_hp_v = def["hp"]
+	hp = max_hp_v
+	_speed_mult = def["speed"]
+	_fire_cd_base = def["fire_cd"]
+	_fire_dmg = def["fire_dmg"]
+	_melee_dmg = def["melee"]
+	_dash_cd_base = def["dash_cd"]
+	_inv_t = 0.0
+	_knock = Vector3.ZERO
+	velocity = Vector3.ZERO
+	active = true
 
 
 func place_at(pos: Vector3) -> void:
@@ -65,19 +86,20 @@ func place_at(pos: Vector3) -> void:
 
 
 func max_hp() -> int:
-	return MAX_HP
+	return max_hp_v
 
 
 func reset_for_new_run() -> void:
-	hp = MAX_HP
+	hp = max_hp_v
 	_inv_t = 0.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
+	active = false
 
 
 ## Called by enemies and hazards.
 func hurt(amount: int, from: Vector3) -> void:
-	if _inv_t > 0.0 or hp <= 0:
+	if not active or _inv_t > 0.0 or hp <= 0:
 		return
 	hp -= amount
 	_inv_t = INVULN_TIME
@@ -94,6 +116,8 @@ func hurt(amount: int, from: Vector3) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not active:
+		return
 	_tick(delta)
 	if Input.is_action_just_pressed("btn_y"):
 		_toggle_vehicle()
@@ -111,14 +135,16 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("btn_x") and _dash_cd <= 0.0:
 		_dash_t = DASH_TIME
-		_dash_cd = DASH_COOLDOWN
+		_dash_cd = _dash_cd_base
 		_inv_t = maxf(_inv_t, DASH_TIME + 0.1)
 
+	var walk := BASE_WALK * _speed_mult
+	var run := BASE_RUN * _speed_mult
 	var want := Vector3.ZERO
 	if _dash_t > 0.0:
-		want = facing * DASH_SPEED
+		want = facing * BASE_DASH * _speed_mult
 	elif mag > 0.01:
-		want = dir.normalized() * lerpf(SPEED_WALK, SPEED_RUN, mag)
+		want = dir.normalized() * lerpf(walk, run, mag)
 	var blend := 30.0 if _dash_t > 0.0 else 12.0
 	velocity.x = lerpf(velocity.x, want.x, minf(1.0, delta * blend))
 	velocity.z = lerpf(velocity.z, want.z, minf(1.0, delta * blend))
@@ -171,12 +197,13 @@ func _input_vec() -> Vector2:
 
 
 func _fire() -> void:
-	_fire_cd = FIRE_COOLDOWN
+	_fire_cd = maxf(FIRE_MIN_CD, _fire_cd_base)
 	if _world == null:
 		return
 	var p = PROJECTILE_SCRIPT.new()
 	p.dir = facing
 	p.world = _world
+	p.damage = _fire_dmg
 	_world.add_to_level(p)
 	p.global_position = global_position + Vector3(0.0, 0.9, 0.0) + facing * 0.8
 	Sfx.play_at(get_tree().root, "shot", global_position, 0.1, -6.0)
@@ -189,7 +216,7 @@ func _melee() -> void:
 		to.y = 0.0
 		var dist := to.length()
 		if dist > 0.01 and dist < 2.1 and facing.dot(to.normalized()) > 0.4:
-			e.take_damage(2, global_position)
+			e.take_damage(_melee_dmg, global_position)
 
 	Sfx.play_at(get_tree().root, "slash", global_position, 0.1, -4.0)
 	if _world == null:
