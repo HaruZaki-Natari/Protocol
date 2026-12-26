@@ -7,7 +7,7 @@ extends Node3D
 ## Remove this node from scenes/main.tscn once testing is finished.
 
 const SCRIPT_DIR := "res://scripts"
-const VERSION := "0.11.6"
+const VERSION := "0.11.7"
 const TITLE_CHECK_AT := 3.0
 const BEAT := 1.0
 const LOADING_STUCK := 20.0
@@ -35,7 +35,19 @@ func _ready() -> void:
 		DebugFeed.say("Boot OK · Protocol %s" % VERSION)
 	else:
 		for p in problems:
-			DebugFeed.error("Compile failed: %s" % p)
+			DebugFeed.error("Compile failed: %s\n%s" % [p, _detail(p)])
+
+
+## Extra facts for a failing script: is the file in the build, does it load, and the reload error code.
+func _detail(file: String) -> String:
+	var path := "%s/%s" % [SCRIPT_DIR, file]
+	var in_pck := FileAccess.file_exists(path)
+	var src := FileAccess.get_file_as_string(path)
+	var s = load(path)
+	var info := "in_build=%s src_chars=%d load=%s" % [str(in_pck), src.length(), "null" if s == null else "ok"]
+	if s != null and s is GDScript:
+		info += " reload_err=%d" % s.reload()
+	return info
 
 
 func _compile_all() -> Array:
