@@ -100,9 +100,9 @@ func _build() -> void:
 	_select_tab(_tab)
 
 
-func open() -> void:
+func open(tab := 0) -> void:
 	visible = true
-	_select_tab(0)
+	_select_tab(tab)
 	modulate.a = 0.0
 	var tw: Tween = create_tween()
 	tw.tween_property(self, "modulate:a", 1.0, 0.18)
