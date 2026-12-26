@@ -1,13 +1,13 @@
 ; Engine configuration file.
-; Godot 4.3 project for Protocol.
+; Godot 4.3 project for Protocol (phone-first top-down open world).
 
 config_version=5
 
 [application]
 
 config/name="Protocol"
-config/description="Protocol - top-down pixel roguelike"
-config/version="0.11.25"
+config/description="Protocol - top-down pixel open world, built for phones."
+config/version="0.0.1"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 
