@@ -3,7 +3,11 @@ extends CanvasLayer
 ## Full city map (MAP button / M). Shows districts, shops, the active job, and the hero.
 ## The map image is built once from the same layout the world uses, so it always matches.
 
-const W := preload("res://scripts/world.gd")
+const CELLS_W := 1500
+const CELLS_H := 2000
+const BLOCK := 8
+const MAP_W := 3000.0
+const MAP_H := 4000.0
 const K_ROAD := 0
 const K_SIDEWALK := 1
 const K_PARK := 2
@@ -84,14 +88,14 @@ func setup(w) -> void:
 
 
 func _build_image() -> Image:
-	var bw := ceili(float(W.CELLS_W) / W.BLOCK)
-	var bh := ceili(float(W.CELLS_H) / W.BLOCK)
+	var bw := ceili(float(CELLS_W) / BLOCK)
+	var bh := ceili(float(CELLS_H) / BLOCK)
 	var img := Image.create(bw, bh, false, Image.FORMAT_RGBA8)
 	for by in bh:
 		for bx in bw:
-			var gx: int = bx * W.BLOCK + 4
-			var gy: int = by * W.BLOCK + 4
-			var k: int = W.kind_at(gx, gy)
+			var gx: int = bx * BLOCK + 4
+			var gy: int = by * BLOCK + 4
+			var k: int = world.kind_at(gx, gy)
 			var col := Color(0.24, 0.25, 0.28)
 			match k:
 				K_SIDEWALK:
@@ -99,7 +103,7 @@ func _build_image() -> Image:
 				K_PARK:
 					col = ZONE_COLORS[3]
 				K_BUILDING:
-					var z: int = W.zone_at(gx, gy)
+					var z: int = world.zone_at(gx, gy)
 					col = ZONE_COLORS[z].darkened(0.1)
 			img.set_pixel(bx, by, col)
 	return img
@@ -110,7 +114,7 @@ func _draw_dots() -> void:
 		return
 	var sz := _view.size
 	var to_view := func(p: Vector3) -> Vector2:
-		return Vector2(p.x / W.MAP_W * sz.x, p.z / W.MAP_H * sz.y)
+		return Vector2(p.x / MAP_W * sz.x, p.z / MAP_H * sz.y)
 	for s in world.shops:
 		var q: Vector2 = to_view.call(s["pos"])
 		_view.draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), s["color"])
