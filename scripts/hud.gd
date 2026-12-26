@@ -1,9 +1,12 @@
 extends Control
-## Phone HUD: floating stick (left half), ATK button (bottom right), status text.
+## Phone HUD: floating stick, ATK button, MENU button, hearts, class line and messages.
 
-const VERSION := "0.0.1"
+const S := preload("res://scripts/settings.gd")
+const K := preload("res://scripts/ui_kit.gd")
+const LOC := preload("res://scripts/loc.gd")
+const STICK_R := 90.0
 
-var main: Node2D = null
+var game = null
 
 
 func _ready() -> void:
@@ -16,22 +19,44 @@ func _process(_delta: float) -> void:
 
 
 func _draw() -> void:
-	if main == null:
+	if game == null:
 		return
 	var s := size
-	var font := get_theme_default_font()
-	var active: bool = main.stick_touch >= 0
-	var base: Vector2 = main.stick_center if active else Vector2(150.0, s.y - 150.0)
-	draw_circle(base, 90.0, Color(1, 1, 1, 0.18 if active else 0.08))
-	draw_arc(base, 90.0, 0.0, TAU, 48, Color(1, 1, 1, 0.35), 3.0)
-	var knob: Vector2 = base + main.stick * 60.0
-	draw_circle(knob, 38.0, Color(1, 1, 1, 0.45))
+	var font := K.font()
 
-	var bc := Vector2(s.x - 150.0, s.y - 150.0)
-	var pressed: bool = main.btn_touch >= 0
-	draw_circle(bc, 80.0, Color(0.95, 0.45, 0.2, 0.8 if pressed else 0.45))
-	draw_arc(bc, 80.0, 0.0, TAU, 48, Color(1, 1, 1, 0.6), 4.0)
-	draw_string(font, bc + Vector2(-34.0, 10.0), "ATK", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+	# Stick
+	var active: bool = game.stick_touch >= 0
+	var base: Vector2 = game.stick_center if active else game.stick_default(s)
+	draw_circle(base, STICK_R, Color(1, 1, 1, 0.16 if active else 0.07))
+	draw_arc(base, STICK_R, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0)
+	draw_circle(base + game.stick * 60.0, 38.0, Color(1, 1, 1, 0.42))
 
-	draw_string(font, Vector2(24.0, 40.0), "Protocol %s" % VERSION, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1, 0.9))
-	draw_string(font, Vector2(24.0, 70.0), "Slimes defeated: %d" % main.kills, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1, 0.8))
+	# ATK
+	var ac: Vector2 = game.atk_pos(s)
+	var held: bool = game.btn_touch >= 0
+	draw_circle(ac, 80.0, Color(0.98, 0.5, 0.2, 0.85 if held else 0.5))
+	draw_arc(ac, 80.0, 0.0, TAU, 56, Color(1, 1, 1, 0.65), 4.0)
+	draw_string(font, ac + Vector2(-40.0, 12.0), "ATK", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
+
+	# MENU (top right, away from the other buttons)
+	var mc: Vector2 = game.menu_pos(s)
+	draw_circle(mc, 36.0, Color(0, 0, 0, 0.45))
+	draw_arc(mc, 36.0, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 3.0)
+	draw_rect(Rect2(mc + Vector2(-12, -11), Vector2(8, 22)), Color.WHITE)
+	draw_rect(Rect2(mc + Vector2(4, -11), Vector2(8, 22)), Color.WHITE)
+
+	# Status card
+	draw_rect(Rect2(16, 16, 340, 104), Color(0, 0, 0, 0.42))
+	var hp_max := int(game.hp_max)
+	for i in mini(hp_max, 12):
+		var col := Color("#ff4d6d") if i < int(game.hp) else Color(1, 1, 1, 0.18)
+		draw_rect(Rect2(32 + i * 24, 30, 18, 18), col)
+	var cls: Dictionary = game.cls
+	var nm := LOC.pair(str(cls["name"]), str(cls["name_th"]))
+	draw_string(font, Vector2(32, 84), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+	draw_string(font, Vector2(32, 108), "%s  %d" % [LOC.t("kills"), int(game.kills)], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1, 0.8))
+
+	# Message
+	var msg_t := float(game.msg_t)
+	if msg_t > 0.0:
+		draw_string(font, Vector2(s.x * 0.5 - 300.0, 120.0), str(game.msg), HORIZONTAL_ALIGNMENT_CENTER, 600, 26, Color(1, 1, 1, clampf(msg_t, 0.0, 1.0)))
