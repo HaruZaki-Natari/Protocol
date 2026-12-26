@@ -13,6 +13,8 @@ const ATTACK_RANGE := 1.4
 const ATTACK_COOLDOWN := 1.0
 
 var hostile := false
+var idle := false          # quest givers stand still and face the hero
+var sprite_path := ""
 var target = null
 var hp := 2
 
@@ -29,9 +31,10 @@ var _dead := false
 
 
 func _ready() -> void:
-	add_to_group("hittable")
 	if hostile:
 		add_to_group("enemy")
+	if not idle:
+		add_to_group("hittable")
 	_world = get_tree().get_first_node_in_group("world")
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.3
@@ -42,7 +45,8 @@ func _ready() -> void:
 	add_child(col)
 
 	_sprite = Sprite3D.new()
-	_sprite.texture = load("res://art/game/enemy.png" if hostile else "res://art/game/npc.png") as Texture2D
+	var path := sprite_path if sprite_path != "" else ("res://art/game/enemy.png" if hostile else "res://art/game/npc.png")
+	_sprite.texture = load(path) as Texture2D
 	_sprite.pixel_size = 0.017
 	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -60,6 +64,12 @@ func _rep() -> float:
 
 func _physics_process(delta: float) -> void:
 	if _dead:
+		return
+	if idle:
+		velocity = Vector3.ZERO
+		move_and_slide()
+		if target and is_instance_valid(target):
+			_sprite.flip_h = target.global_position.x < global_position.x
 		return
 	_cd = maxf(0.0, _cd - delta)
 	_greet_cd = maxf(0.0, _greet_cd - delta)
@@ -105,7 +115,7 @@ func _physics_process(delta: float) -> void:
 
 
 func take_damage(amount: int, from: Vector3) -> void:
-	if _dead:
+	if _dead or idle:
 		return
 	hp -= amount
 	Vfx.blood(get_parent(), global_position + Vector3(0.0, 0.9, 0.0))

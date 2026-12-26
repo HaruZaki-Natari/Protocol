@@ -87,7 +87,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if world == null:
 		return
-	if world.options_open():
+	if world.options_open() or world.dialogue.visible:
 		return
 	if Input.is_action_just_pressed("open_menu") and not world.editing_layout:
 		if _open:

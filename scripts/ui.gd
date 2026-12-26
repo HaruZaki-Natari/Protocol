@@ -138,11 +138,14 @@ func _process(delta: float) -> void:
 			if m["type"] == "clean":
 				obj += "   (%d / %d)" % [m["progress"], m["total"]]
 			_m_obj.text = obj
-			_m_time.text = "TIME  %02d" % ceili(maxf(0.0, m["time"]))
+			_m_time.text = "TIME  %02d" % ceili(maxf(0.0, m["time"])) if m["time"] >= 0.0 else ""
 
 		_hint.visible = false
 		if _player and _player.in_vehicle != null:
 			_hint.text = "Y: Exit car"
+			_hint.visible = true
+		elif _player and _world.missions and _world.missions.near_giver().size() > 0 and m.is_empty():
+			_hint.text = "Y: Talk"
 			_hint.visible = true
 		elif _player and _world.nearest_car(_player.global_position, 2.4) != null:
 			_hint.text = "Y: Enter car"

@@ -21,6 +21,7 @@ const PAUSE_SCRIPT := preload("res://scripts/pause_menu.gd")
 const EDIT_SCRIPT := preload("res://scripts/edit_toolbar.gd")
 const OPTIONS_SCRIPT := preload("res://scripts/options_menu.gd")
 const MISSION_SCRIPT := preload("res://scripts/mission_system.gd")
+const DIALOGUE_SCRIPT := preload("res://scripts/dialogue.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
@@ -28,6 +29,7 @@ var kills := 0
 var money := 0
 var rep := Reputation.new()
 var missions = null
+var dialogue = null
 var player = null
 var spawn_pos := Vector3(3.0, 0.0, 3.0)
 
@@ -123,6 +125,9 @@ func _ready() -> void:
 	missions = MISSION_SCRIPT.new()
 	missions.world = self
 	add_child(missions)
+	missions.setup()
+	dialogue = DIALOGUE_SCRIPT.new()
+	add_child(dialogue)
 	call_deferred("_set_hud", false)
 
 	for dy in range(-1, 2):
