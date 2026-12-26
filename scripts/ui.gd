@@ -5,6 +5,7 @@ extends CanvasLayer
 
 var _hearts: HBoxContainer
 var _kills: Label
+var _skills: Label
 var _money: Label
 var _rep_name: Label
 var _rep_track: ColorRect
@@ -41,6 +42,8 @@ func _ready() -> void:
 	stats.add_child(_kills)
 	_money = _label(20, Color(0.6, 1.0, 0.6))
 	stats.add_child(_money)
+	_skills = _label(18, Color(0.7, 0.85, 1.0))
+	stats.add_child(_skills)
 	_rep_name = _label(16, Color.WHITE)
 	stats.add_child(_rep_name)
 	var bar := Control.new()
@@ -65,7 +68,7 @@ func _ready() -> void:
 	mv.add_theme_constant_override("separation", 2)
 	_mission.add_child(mv)
 	var kicker := _label(13, Color(0.95, 0.75, 0.35))
-	kicker.text = "ACTIVE MISSION"
+	kicker.text = Loc.t("mission")
 	mv.add_child(kicker)
 	_m_title = _label(22, Color.WHITE)
 	mv.add_child(_m_title)
@@ -122,7 +125,9 @@ func _process(delta: float) -> void:
 		_rebuild_hearts()
 
 	if _world:
-		_kills.text = "KILLS  %d" % _world.kills
+		_kills.text = "%s  %d" % [Loc.t("kills"), _world.kills]
+		_skills.text = "%s  %d" % [Loc.t("skill_points"), _world.skill_points]
+		_skills.modulate.a = 1.0 if _world.skill_points > 0 else 0.55
 		_money.text = "$  %d" % _world.money
 		var rep: Reputation = _world.rep
 		_rep_name.text = rep.tier_name()
@@ -142,13 +147,13 @@ func _process(delta: float) -> void:
 
 		_hint.visible = false
 		if _player and _player.in_vehicle != null:
-			_hint.text = "Y: Exit car"
+			_hint.text = Loc.t("exit_car")
 			_hint.visible = true
 		elif _player and _world.missions and _world.missions.near_giver().size() > 0 and m.is_empty():
-			_hint.text = "Y: Talk"
+			_hint.text = Loc.t("talk")
 			_hint.visible = true
 		elif _player and _world.nearest_car(_player.global_position, 2.4) != null:
-			_hint.text = "Y: Enter car"
+			_hint.text = Loc.t("enter_car")
 			_hint.visible = true
 
 	_msg_t = maxf(0.0, _msg_t - delta)

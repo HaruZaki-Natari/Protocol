@@ -12,6 +12,7 @@ var _play: Button
 
 
 func _ready() -> void:
+	GameSettings.setup_fonts()
 	layer = 40
 	process_mode = Node.PROCESS_MODE_ALWAYS
 

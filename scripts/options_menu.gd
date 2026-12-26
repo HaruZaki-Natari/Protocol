@@ -11,6 +11,8 @@ var _panel: Control
 var _waiting := ""
 var _rebind_buttons := {}
 var _tab := "AUDIO"
+var _title: Label
+var _back: Button
 
 
 func _ready() -> void:
@@ -38,14 +40,15 @@ func _ready() -> void:
 	_panel.add_child(v)
 
 	var title := Label.new()
-	title.text = "OPTIONS"
+	title.text = Loc.t("options")
 	title.add_theme_font_size_override("font_size", 40)
 	v.add_child(title)
+	_title = title
 
 	_tab_row = HBoxContainer.new()
 	_tab_row.add_theme_constant_override("separation", 10)
 	v.add_child(_tab_row)
-	for t in ["AUDIO", "GRAPHICS", "CONTROLS"]:
+	for t in ["GENERAL", "AUDIO", "GRAPHICS", "CONTROLS"]:
 		var b := _button(t, 180.0)
 		b.pressed.connect(_show_tab.bind(t))
 		_tab_row.add_child(b)
@@ -58,10 +61,11 @@ func _ready() -> void:
 	_content.custom_minimum_size = Vector2(820.0, 0.0)
 	scroll.add_child(_content)
 
-	var back := _button("BACK", 200.0)
+	var back := _button(Loc.t("back"), 200.0)
 	back.pressed.connect(close)
 	v.add_child(back)
-	_show_tab("AUDIO")
+	_back = back
+	_show_tab("GENERAL")
 
 
 func open() -> void:
@@ -101,10 +105,14 @@ func _show_tab(t: String) -> void:
 	for c in _content.get_children():
 		c.queue_free()
 	_rebind_buttons.clear()
+	_title.text = Loc.t("options")
+	_back.text = Loc.t("back")
 	match t:
+		"GENERAL":
+			_language_row()
 		"AUDIO":
-			_slider("Master volume", "master")
-			_slider("Sound effects", "sfx")
+			_slider(Loc.t("master_volume"), "master")
+			_slider(Loc.t("sfx_volume"), "sfx")
 		"GRAPHICS":
 			_toggle("High particle detail", "particles_high")
 			_toggle("Screen shake", "shake")
@@ -115,6 +123,16 @@ func _show_tab(t: String) -> void:
 				_rebind_row(pair[0], pair[1])
 	for b in _tab_row.get_children():
 		b.modulate = Color(1, 0.85, 0.5) if b.text == t else Color.WHITE
+
+
+func _language_row() -> void:
+	var h := _row(Loc.t("language"))
+	var b := _button("English" if Loc.lang() == "en" else "ไทย", 200.0)
+	b.pressed.connect(func():
+		GameSettings.set_val("lang", "th" if Loc.lang() == "en" else "en")
+		GameSettings.save()
+		_show_tab(_tab))
+	h.add_child(b)
 
 
 func _row(label: String) -> HBoxContainer:

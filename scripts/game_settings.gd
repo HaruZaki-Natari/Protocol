@@ -26,6 +26,7 @@ const DEFAULTS := {
 	"shake": true,
 	"fps": 60,
 	"mirror": false,
+	"lang": "en",
 	"keys": {},
 }
 
@@ -84,9 +85,24 @@ static func save() -> void:
 	cfg.save(FILE)
 
 
+## Thai glyphs are not in the default font, so the Thai subset is added as a fallback once.
+static var _fonts_ready := false
+
+
+static func setup_fonts() -> void:
+	if _fonts_ready:
+		return
+	_fonts_ready = true
+	var thai = load("res://art/fonts/NotoSansThai-Thai.woff")
+	var base := ThemeDB.fallback_font
+	if thai != null and base != null:
+		base.fallbacks = [thai]
+
+
 ## Pushes the current settings to the audio server, frame cap, effects, touch layout, and keys.
 static func apply() -> void:
 	_ensure()
+	setup_fonts()
 	if AudioServer.get_bus_index("SFX") == -1:
 		AudioServer.add_bus()
 		AudioServer.set_bus_name(AudioServer.bus_count - 1, "SFX")
