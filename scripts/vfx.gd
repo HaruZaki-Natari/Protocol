@@ -43,6 +43,37 @@ static func dust(parent: Node, pos: Vector3) -> void:
 
 
 ## Footstep puffs. They are children of the walker and placed at its feet, so they stay on the feet.
+## Swimming: little bubbles and rings of light blue water that rise around the hero.
+static func swim_ripple(walker: Node3D) -> void:
+	var p := CPUParticles3D.new()
+	p.amount = maxi(1, int(3 * particle_scale))
+	p.lifetime = 0.6
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.direction = Vector3.UP
+	p.spread = 40.0
+	p.initial_velocity_min = 0.2
+	p.initial_velocity_max = 0.6
+	p.gravity = Vector3(0.0, 0.4, 0.0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.0
+	p.color = Color(0.75, 0.92, 1.0, 0.7)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.16, 0.16)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.vertex_color_use_as_albedo = true
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	q.material = m
+	p.mesh = q
+	walker.add_child(p)
+	p.position = Vector3(0.0, 0.05, 0.0)
+	p.emitting = true
+	walker.get_tree().create_timer(0.9).timeout.connect(p.queue_free)
+
+
 static func footstep(walker: Node3D) -> void:
 	var p := CPUParticles3D.new()
 	p.amount = maxi(1, int(4 * particle_scale))

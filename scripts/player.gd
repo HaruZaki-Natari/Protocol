@@ -38,6 +38,7 @@ var _world = null
 var _touch = null
 var _anim := 0.0
 var _base := {}
+var _swim_t := 0.0
 var _buffs := {}   # kind -> {"mult": float, "t": seconds left}, from shop goods
 
 
@@ -182,13 +183,17 @@ func _physics_process(delta: float) -> void:
 	if mag > 0.01:
 		facing = dir.normalized()
 
-	if Input.is_action_just_pressed("btn_x") and _dash_cd <= 0.0:
+	if Input.is_action_just_pressed("btn_x") and _dash_cd <= 0.0 and not swimming:
 		_dash_t = DASH_TIME
 		_dash_cd = _dash_cd_base
 		_inv_t = maxf(_inv_t, DASH_TIME + 0.1)
 
-	var walk := BASE_WALK * _speed_mult
-	var run := BASE_RUN * _speed_mult
+	# Swimming: slower, no dash, the body sits lower in the water.
+	var swimming: bool = _world != null and _world.water_at(global_position)
+	var swim_k := 0.55 if swimming else 1.0
+	_sprite.position.y = 0.55 if swimming else 0.8
+	var walk := BASE_WALK * _speed_mult * swim_k
+	var run := BASE_RUN * _speed_mult * swim_k
 	var want := Vector3.ZERO
 	if _dash_t > 0.0:
 		want = facing * BASE_DASH * _speed_mult
@@ -203,7 +208,11 @@ func _physics_process(delta: float) -> void:
 
 	var moving := Vector2(velocity.x, velocity.z).length() > 2.0
 	_dust_t -= delta
-	if moving and _dust_t <= 0.0:
+	_swim_t -= delta
+	if moving and swimming and _swim_t <= 0.0:
+		_swim_t = 0.3
+		Vfx.swim_ripple(self)
+	elif moving and not swimming and _dust_t <= 0.0:
 		_dust_t = 0.2
 		Vfx.footstep(self)
 

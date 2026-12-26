@@ -12,6 +12,7 @@ const K_ROAD := 0
 const K_SIDEWALK := 1
 const K_PARK := 2
 const K_BUILDING := 3
+const K_WATER := 4
 const SCREEN_W := 1280.0
 const MAP_RECT := Rect2(407.0, 26.0, 466.0, 620.0)
 const ZONE_COLORS := [
@@ -102,6 +103,8 @@ func _build_image() -> Image:
 					col = Color(0.5, 0.5, 0.52)
 				K_PARK:
 					col = ZONE_COLORS[3]
+				K_WATER:
+					col = Color(0.3, 0.6, 0.9)
 				K_BUILDING:
 					var z: int = world.zone_at(gx, gy)
 					col = ZONE_COLORS[z].darkened(0.1)

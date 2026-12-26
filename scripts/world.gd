@@ -13,6 +13,7 @@ const K_ROAD := 0
 const K_SIDEWALK := 1
 const K_PARK := 2
 const K_BUILDING := 3
+const K_WATER := 4          # a pond inside a park: swimmable, not solid
 const PLAYER_SCRIPT := preload("res://scripts/player.gd")
 const CLASS_SELECT_SCRIPT := preload("res://scripts/class_select.gd")
 const TITLE_SCRIPT := preload("res://scripts/title_screen.gd")
@@ -129,6 +130,9 @@ static func kind_at(gx: int, gy: int) -> int:
 		return K_SIDEWALK
 	var r := _h(gx, gy, WORLD_SEED)
 	if zone_at(gx, gy) == Z_PARK:
+		# Ponds: blobs of about 4x4 cells in some parks. Cells at the edge of a blob are left out, so it looks irregular.
+		if _h(gx >> 2, gy >> 2, 301) < 0.35 and _h(gx, gy, 302) < 0.8:
+			return K_WATER
 		return K_PARK if r < 0.55 else K_BUILDING
 	return K_PARK if r < 0.12 else K_BUILDING
 
@@ -297,6 +301,25 @@ func _load_chunk(c: Vector2i) -> void:
 # ---------- queries used by other scripts ----------
 
 ## True when the point is inside a building. Projectiles use this.
+## True when the point is over a pond. The hero swims there.
+func water_at(p: Vector3) -> bool:
+	return kind_at(floori(p.x / CELL), floori(p.z / CELL)) == K_WATER
+
+
+var _water_mat_cache: StandardMaterial3D = null
+
+
+## Pond surface: a light translucent blue, unshaded so it stays cheap to draw.
+func _water_material() -> StandardMaterial3D:
+	if _water_mat_cache == null:
+		_water_mat_cache = StandardMaterial3D.new()
+		_water_mat_cache.albedo_color = Color(0.26, 0.6, 0.92, 0.8)
+		_water_mat_cache.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_water_mat_cache.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_water_mat_cache.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _water_mat_cache
+
+
 func is_solid_at(p: Vector3) -> bool:
 	var gx := floori(p.x / CELL)
 	var gy := floori(p.z / CELL)
@@ -606,9 +629,10 @@ func _build_chunk(c: Vector2i) -> Node3D:
 	var st_side := SurfaceTool.new()
 	var st_park := SurfaceTool.new()
 	var st_bld := SurfaceTool.new()
-	for s in [st_road, st_side, st_park, st_bld]:
+	var st_water := SurfaceTool.new()
+	for s in [st_road, st_side, st_park, st_bld, st_water]:
 		s.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var counts := [0, 0, 0, 0]
+	var counts := [0, 0, 0, 0, 0]
 	var body := StaticBody3D.new()
 	root.add_child(body)
 	var spawns: Array = []
@@ -641,6 +665,9 @@ func _build_chunk(c: Vector2i) -> Node3D:
 					counts[2] += 1
 					if _h(gx, gy, 53) < 0.45:
 						spawns.append({"type": "tree", "pos": Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)})
+				K_WATER:
+					_flat(st_water, x0, z0, 0.02)
+					counts[4] += 1
 				K_BUILDING:
 					_flat(st_road, x0, z0, 0.0)
 					counts[0] += 1
@@ -671,9 +698,9 @@ func _build_chunk(c: Vector2i) -> Node3D:
 							if not info.is_empty():
 								spawns.append({"type": "shop", "pos": Vector3(x0, 0.0, z0), "info": info, "h": h})
 
-	var mats := [_road_mat, _side_mat, _park_mat, _bld_mat]
-	var sts := [st_road, st_side, st_park, st_bld]
-	for i in 4:
+	var mats := [_road_mat, _side_mat, _park_mat, _bld_mat, _water_material()]
+	var sts := [st_road, st_side, st_park, st_bld, st_water]
+	for i in 5:
 		if counts[i] > 0:
 			sts[i].set_material(mats[i])
 			sts[i].commit(mesh)
