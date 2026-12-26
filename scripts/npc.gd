@@ -1,12 +1,14 @@
 extends CharacterBody3D
 
-## Pedestrian. Civilians wander and run from the hero after being hit.
-## Hostile ones (goons) chase and punch when the hero is close.
+## Pedestrian. Civilians wander, run from a feared hero, and greet a respected one.
+## Hitting a civilian costs reputation; hostile goons chase and punch, and beating them earns some.
 
 const SPEED_WANDER := 1.0
 const SPEED_RUN := 3.6
 const SPEED_CHASE := 2.6
 const SIGHT := 8.0
+const FEAR_DIST := 7.0
+const GREET_DIST := 4.0
 const ATTACK_RANGE := 1.4
 const ATTACK_COOLDOWN := 1.0
 
@@ -15,11 +17,13 @@ var target = null
 var hp := 2
 
 var _sprite: Sprite3D
+var _world = null
 var _wander_dir := Vector3.ZERO
 var _wander_t := 0.0
 var _flee_t := 0.0
 var _flee_dir := Vector3.ZERO
 var _cd := 0.0
+var _greet_cd := 0.0
 var _anim := 0.0
 var _dead := false
 
@@ -28,6 +32,7 @@ func _ready() -> void:
 	add_to_group("hittable")
 	if hostile:
 		add_to_group("enemy")
+	_world = get_tree().get_first_node_in_group("world")
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.3
 	shape.height = 0.9
@@ -46,12 +51,18 @@ func _ready() -> void:
 	_sprite.position.y = 0.8
 	add_child(_sprite)
 	_wander_t = randf_range(0.5, 2.0)
+	_greet_cd = randf_range(2.0, 6.0)
+
+
+func _rep() -> float:
+	return _world.rep.value if _world and _world.get("rep") else 0.0
 
 
 func _physics_process(delta: float) -> void:
 	if _dead:
 		return
 	_cd = maxf(0.0, _cd - delta)
+	_greet_cd = maxf(0.0, _greet_cd - delta)
 	_anim += delta
 	var to := Vector3.ZERO
 	if target and is_instance_valid(target):
@@ -68,6 +79,10 @@ func _physics_process(delta: float) -> void:
 		if dist < ATTACK_RANGE and _cd <= 0.0:
 			_cd = ATTACK_COOLDOWN
 			target.hurt(1, global_position)
+	elif not hostile and dist < FEAR_DIST and dist > 0.01 and _rep() <= -30.0:
+		_flee_dir = -to.normalized()
+		_flee_t = 1.0
+		want = _flee_dir * SPEED_RUN
 	else:
 		_wander_t -= delta
 		if _wander_t <= 0.0:
@@ -76,11 +91,15 @@ func _physics_process(delta: float) -> void:
 			_wander_dir = Vector3(cos(a), 0.0, sin(a)) if randf() < 0.5 else Vector3.ZERO
 		want = _wander_dir * SPEED_WANDER
 
+	# A respected hero gets a friendly greeting now and then.
+	if not hostile and dist < GREET_DIST and _greet_cd <= 0.0 and _rep() >= 40.0:
+		_greet_cd = randf_range(10.0, 16.0)
+		Vfx.floating_text(get_parent(), global_position + Vector3(0, 2.0, 0), "Hi!", Color(0.6, 1.0, 0.7))
+
 	velocity = want
 	move_and_slide()
 	if absf(velocity.x) > 0.1:
 		_sprite.flip_h = velocity.x < 0.0
-	# Little hop while walking.
 	var moving := Vector2(velocity.x, velocity.z).length() > 0.3
 	_sprite.position.y = 0.8 + (absf(sin(_anim * 10.0)) * 0.05 if moving else 0.0)
 
@@ -89,8 +108,7 @@ func take_damage(amount: int, from: Vector3) -> void:
 	if _dead:
 		return
 	hp -= amount
-	var up := global_position + Vector3(0.0, 0.9, 0.0)
-	Vfx.blood(get_parent(), up)
+	Vfx.blood(get_parent(), global_position + Vector3(0.0, 0.9, 0.0))
 	_sprite.modulate = Color(1.0, 0.4, 0.4)
 	var tw := create_tween()
 	tw.tween_property(_sprite, "modulate", Color.WHITE, 0.15)
@@ -100,8 +118,16 @@ func take_damage(amount: int, from: Vector3) -> void:
 		away.y = 0.0
 		_flee_dir = away.normalized() if away.length() > 0.01 else Vector3(1, 0, 0)
 		_flee_t = 3.0
+		_reputation(-6.0)
+	else:
+		_reputation(2.0)
 	if hp <= 0:
 		_die()
+
+
+func _reputation(amount: float) -> void:
+	if _world:
+		_world.add_rep(amount, global_position + Vector3(0.0, 2.0, 0.0))
 
 
 func _die() -> void:
@@ -111,9 +137,9 @@ func _die() -> void:
 	collision_layer = 0
 	collision_mask = 0
 	velocity = Vector3.ZERO
-	var world = get_tree().get_first_node_in_group("world")
-	if world:
-		world.on_kill()
+	if _world:
+		_world.on_kill()
+		_reputation(4.0 if hostile else -15.0)
 	var tw := create_tween()
 	tw.tween_property(_sprite, "modulate:a", 0.0, 0.5)
 	tw.tween_callback(queue_free)

@@ -1,15 +1,26 @@
 extends CanvasLayer
 
-## HUD: hearts, kills, a context hint for vehicles, and short messages. Pause lives in pause_menu.gd.
+## HUD: hearts, kills and cash, the reputation bar, the active mission panel, a vehicle hint,
+## and short messages. The pause menu lives in pause_menu.gd.
 
 var _hearts: HBoxContainer
-var _status: Label
+var _kills: Label
+var _money: Label
+var _rep_name: Label
+var _rep_track: ColorRect
+var _rep_fill: ColorRect
+var _mission: PanelContainer
+var _m_title: Label
+var _m_obj: Label
+var _m_time: Label
 var _hint: Label
 var _msg: Label
 var _msg_t := 0.0
 var _shown_hp := -1
 var _world = null
 var _player = null
+
+const REP_W := 220.0
 
 
 func _ready() -> void:
@@ -22,10 +33,46 @@ func _ready() -> void:
 	_hearts.add_theme_constant_override("separation", 6)
 	add_child(_hearts)
 
-	_status = Label.new()
-	_status.position = Vector2(16.0, 50.0)
-	_status.add_theme_font_size_override("font_size", 20)
-	add_child(_status)
+	var stats := VBoxContainer.new()
+	stats.position = Vector2(16.0, 50.0)
+	stats.add_theme_constant_override("separation", 4)
+	add_child(stats)
+	_kills = _label(20, Color.WHITE)
+	stats.add_child(_kills)
+	_money = _label(20, Color(0.6, 1.0, 0.6))
+	stats.add_child(_money)
+	_rep_name = _label(16, Color.WHITE)
+	stats.add_child(_rep_name)
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(REP_W, 10.0)
+	stats.add_child(bar)
+	_rep_track = ColorRect.new()
+	_rep_track.color = Color(0.1, 0.1, 0.13, 0.9)
+	_rep_track.size = Vector2(REP_W, 10.0)
+	bar.add_child(_rep_track)
+	_rep_fill = ColorRect.new()
+	_rep_fill.size = Vector2(REP_W * 0.5, 10.0)
+	bar.add_child(_rep_fill)
+
+	_mission = PanelContainer.new()
+	_mission.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_mission.offset_left = -360.0
+	_mission.offset_right = -16.0
+	_mission.offset_top = 14.0
+	_mission.visible = false
+	add_child(_mission)
+	var mv := VBoxContainer.new()
+	mv.add_theme_constant_override("separation", 2)
+	_mission.add_child(mv)
+	var kicker := _label(13, Color(0.95, 0.75, 0.35))
+	kicker.text = "ACTIVE MISSION"
+	mv.add_child(kicker)
+	_m_title = _label(22, Color.WHITE)
+	mv.add_child(_m_title)
+	_m_obj = _label(15, Color(0.82, 0.84, 0.9))
+	mv.add_child(_m_obj)
+	_m_time = _label(18, Color(1.0, 0.8, 0.4))
+	mv.add_child(_m_time)
 
 	_hint = Label.new()
 	_hint.anchor_left = 0.5
@@ -44,14 +91,20 @@ func _ready() -> void:
 	_msg = Label.new()
 	_msg.anchor_left = 0.5
 	_msg.anchor_right = 0.5
-	_msg.offset_left = -320.0
-	_msg.offset_right = 320.0
+	_msg.offset_left = -360.0
+	_msg.offset_right = 360.0
 	_msg.offset_top = 90.0
 	_msg.offset_bottom = 130.0
 	_msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_msg.add_theme_font_size_override("font_size", 26)
 	add_child(_msg)
 
+
+func _label(size: int, color: Color) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
 
 
 func show_message(text: String) -> void:
@@ -64,19 +117,36 @@ func _process(delta: float) -> void:
 		_world = get_tree().get_first_node_in_group("world")
 	if _player == null:
 		_player = get_tree().get_first_node_in_group("player")
-
 	if _player and _player.hp != _shown_hp:
 		_shown_hp = _player.hp
 		_rebuild_hearts()
+
 	if _world:
-		_status.text = "Kills %d" % _world.kills
-		var near = null if _player == null or _player.in_vehicle != null else _world.nearest_car(_player.global_position, 2.4)
-		_hint.visible = near != null
+		_kills.text = "KILLS  %d" % _world.kills
+		_money.text = "$  %d" % _world.money
+		var rep: Reputation = _world.rep
+		_rep_name.text = rep.tier_name()
+		_rep_name.add_theme_color_override("font_color", rep.tier_color())
+		_rep_fill.size.x = REP_W * rep.fraction()
+		_rep_fill.color = rep.tier_color()
+
+		var m: Dictionary = _world.missions.current if _world.missions else {}
+		_mission.visible = not m.is_empty()
+		if not m.is_empty():
+			_m_title.text = m["title"]
+			var obj: String = m["objective"]
+			if m["type"] == "clean":
+				obj += "   (%d / %d)" % [m["progress"], m["total"]]
+			_m_obj.text = obj
+			_m_time.text = "TIME  %02d" % ceili(maxf(0.0, m["time"]))
+
+		_hint.visible = false
 		if _player and _player.in_vehicle != null:
 			_hint.text = "Y: Exit car"
 			_hint.visible = true
-		elif near != null:
+		elif _player and _world.nearest_car(_player.global_position, 2.4) != null:
 			_hint.text = "Y: Enter car"
+			_hint.visible = true
 
 	_msg_t = maxf(0.0, _msg_t - delta)
 	_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)

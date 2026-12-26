@@ -52,3 +52,21 @@ static func sparks(parent: Node, pos: Vector3) -> void:
 
 static func blood(parent: Node, pos: Vector3) -> void:
 	burst(parent, pos, Color(0.75, 0.08, 0.1), 10, 2.5, -9.0, 0.4, 0.12)
+
+
+## Floating text that rises and fades, used for reputation and mission feedback.
+static func floating_text(parent: Node, pos: Vector3, text: String, color: Color) -> void:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 42
+	l.pixel_size = 0.012
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.outline_size = 8
+	l.modulate = color
+	parent.add_child(l)
+	l.global_position = pos
+	var tw := l.create_tween()
+	tw.tween_property(l, "global_position:y", pos.y + 1.4, 1.0).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 1.0).set_delay(0.4)
+	tw.tween_callback(l.queue_free)

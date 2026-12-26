@@ -20,10 +20,14 @@ const LOADING_SCRIPT := preload("res://scripts/loading_screen.gd")
 const PAUSE_SCRIPT := preload("res://scripts/pause_menu.gd")
 const EDIT_SCRIPT := preload("res://scripts/edit_toolbar.gd")
 const OPTIONS_SCRIPT := preload("res://scripts/options_menu.gd")
+const MISSION_SCRIPT := preload("res://scripts/mission_system.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
 var kills := 0
+var money := 0
+var rep := Reputation.new()
+var missions = null
 var player = null
 var spawn_pos := Vector3(3.0, 0.0, 3.0)
 
@@ -116,6 +120,9 @@ func _ready() -> void:
 	_edit_bar = EDIT_SCRIPT.new()
 	_edit_bar.world = self
 	add_child(_edit_bar)
+	missions = MISSION_SCRIPT.new()
+	missions.world = self
+	add_child(missions)
 	call_deferred("_set_hud", false)
 
 	for dy in range(-1, 2):
@@ -218,7 +225,18 @@ func exit_car() -> void:
 	player.place_at(car.global_position)
 
 
+## Reputation changes from civilians, goons, and missions. Floating text shows the change.
+func add_rep(amount: float, pos: Vector3) -> void:
+	var tier_changed: bool = rep.change(amount)
+	var txt := ("+" if amount > 0.0 else "") + str(int(amount)) + " REP"
+	var col := Color(0.6, 1.0, 0.6) if amount > 0.0 else Color(1.0, 0.45, 0.4)
+	Vfx.floating_text(self, pos, txt, col)
+	if tier_changed:
+		show_message("REPUTATION: " + rep.tier_name())
+
+
 func on_player_dead() -> void:
+	missions.cancel()
 	player.reset_for_new_run()
 	if player.in_vehicle != null:
 		exit_car()
@@ -246,6 +264,9 @@ func _on_loading_done() -> void:
 	player.setup(_pending_def)
 	player.place_at(spawn_pos)
 	kills = 0
+	money = 0
+	rep = Reputation.new()
+	missions.cancel()
 	_set_hud(true)
 
 
@@ -295,6 +316,7 @@ func return_to_title() -> void:
 	player.reset_for_new_run()
 	_class_select.visible = false
 	_loading.visible = false
+	missions.cancel()
 	_set_hud(false)
 	_title.visible = true
 
