@@ -216,7 +216,7 @@ func _breach(k: String) -> void:
 					col.set_deferred("disabled", true)
 		if smi != null and is_instance_valid(smi):
 			_side_nodes[f].erase(k)
-			var tw := smi.create_tween()
+			var tw: Tween = smi.create_tween()
 			tw.tween_property(smi, "position:y", -FH * 1.5, 0.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 			tw.tween_callback(smi.queue_free)
 	var at := global_position + _side_dir(k) * HALF + Vector3(0.0, 0.9, 0.0)
