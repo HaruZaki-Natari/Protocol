@@ -463,28 +463,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
-			if t.position.distance_to(menu_pos(vp)) <= 44.0:
-				_open_pause(0)
+			# Touches on a HUD button belong to that button, never to the stick.
+			if hud != null and hud.hit(t.position):
 				return
-			if t.position.distance_to(bag_pos(vp)) <= 44.0:
-				_open_pause(2)
-				return
-			for i in 5:
-				if t.position.distance_to(qb_pos(i, vp)) <= 36.0:
-					bag_use(QUICK_START + i)
-					return
-			if t.position.distance_to(act_pos(vp)) <= 60.0:
-				act()
-				return
-			if t.position.distance_to(atk_pos(vp)) <= 90.0 and btn_touch < 0:
-				btn_touch = t.index
-			elif _in_stick_zone(t.position, vp) and stick_touch < 0:
+			if _in_stick_zone(t.position, vp) and stick_touch < 0:
 				stick_touch = t.index
 				stick_center = t.position
 				stick = Vector2.ZERO
 		else:
-			if t.index == btn_touch:
-				btn_touch = -1
 			if t.index == stick_touch:
 				stick_touch = -1
 				stick = Vector2.ZERO

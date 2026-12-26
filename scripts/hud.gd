@@ -1,21 +1,122 @@
 extends Control
-## Phone HUD: floating stick, ATK button, MENU button, hearts, class line and messages.
+## Phone HUD. Touch buttons are real Button controls (always drawn, always tappable):
+## ATK (hold), ACT, BAG, MENU and quickbar 1-5. The stick and the status card are drawn here.
 
-const S := preload("res://scripts/settings.gd")
 const K := preload("res://scripts/ui_kit.gd")
 const LOC := preload("res://scripts/loc.gd")
 const ITEMS := preload("res://scripts/items.gd")
 const STICK_R := 90.0
 
 var game = null
+var _atk: Button
+var _act: Button
+var _bag: Button
+var _menu: Button
+var _qb: Array = []
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	resized.connect(_layout)
+
+	_atk = _round("ATK", K.ACCENT, 170.0, 30)
+	_act = _round(LOC.t("act"), K.TEAL, 120.0, 24)
+	_bag = _round(LOC.t("bag"), K.BLUE, 84.0, 18)
+	_menu = _round("MENU", K.MUTED, 84.0, 16)
+	for i in 5:
+		_qb.append(_round(str(i + 1), K.PINK, 70.0, 15))
+
+	# ATK is held: pressed while the finger is down (game attacks while btn_touch >= 0).
+	_atk.button_down.connect(func() -> void:
+		if game != null:
+			game.btn_touch = 999)
+	_atk.button_up.connect(func() -> void:
+		if game != null:
+			game.btn_touch = -1)
+	_act.pressed.connect(func() -> void:
+		if game != null:
+			game.act())
+	_bag.pressed.connect(func() -> void:
+		if game != null:
+			game._open_pause(2))
+	_menu.pressed.connect(func() -> void:
+		if game != null:
+			game._open_pause(0))
+	for i in 5:
+		var idx := i
+		_qb[i].pressed.connect(func() -> void:
+			if game != null:
+				game.bag_use(20 + idx))
+	_layout()
+
+
+func _round(text: String, col: Color, d: float, fs: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(d, d)
+	b.size = Vector2(d, d)
+	b.add_theme_font_override("font", K.font())
+	b.add_theme_font_size_override("font_size", fs)
+	b.add_theme_color_override("font_color", Color.WHITE)
+	b.add_theme_color_override("font_pressed_color", Color.WHITE)
+	b.add_theme_stylebox_override("normal", _round_box(col, 0.6))
+	b.add_theme_stylebox_override("hover", _round_box(col, 0.7))
+	b.add_theme_stylebox_override("pressed", _round_box(col.lightened(0.25), 0.95))
+	b.add_theme_stylebox_override("focus", _round_box(col, 0.6))
+	add_child(b)
+	return b
+
+
+func _round_box(col: Color, alpha: float) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(col.r, col.g, col.b, alpha)
+	sb.set_corner_radius_all(200)
+	sb.set_border_width_all(4)
+	sb.border_color = Color(1, 1, 1, 0.75)
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 6
+	return sb
+
+
+func _layout() -> void:
+	if game == null:
+		return
+	var s := size
+	_place(_atk, game.atk_pos(s))
+	_place(_act, game.act_pos(s))
+	_place(_bag, game.bag_pos(s))
+	_place(_menu, game.menu_pos(s))
+	for i in 5:
+		_place(_qb[i], game.qb_pos(i, s))
+
+
+func _place(b: Button, centre: Vector2) -> void:
+	b.position = centre - b.size * 0.5
+
+
+## True when a touch at p lands on one of the buttons (so the stick must ignore it).
+func hit(p: Vector2) -> bool:
+	var all: Array = [_atk, _act, _bag, _menu]
+	all.append_array(_qb)
+	for b in all:
+		if b != null and b.get_global_rect().has_point(p):
+			return true
+	return false
 
 
 func _process(_delta: float) -> void:
+	if game != null:
+		_act.modulate.a = 1.0 if game.act_label() != "" else 0.45
+		if game.inv.size() >= 25:
+			for i in 5:
+				var st = game.inv[20 + i]
+				if st == null:
+					_qb[i].text = str(i + 1)
+				else:
+					var d: Dictionary = ITEMS.get_item(str(st["id"]))
+					_qb[i].text = "%s\n%d" % [str(d.get("abbr", "?")), int(st["n"])]
 	queue_redraw()
 
 
@@ -31,49 +132,6 @@ func _draw() -> void:
 	draw_circle(base, STICK_R, Color(1, 1, 1, 0.16 if active else 0.07))
 	draw_arc(base, STICK_R, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0)
 	draw_circle(base + game.stick * 60.0, 38.0, Color(1, 1, 1, 0.42))
-
-	# ATK
-	var ac: Vector2 = game.atk_pos(s)
-	var held: bool = game.btn_touch >= 0
-	draw_circle(ac, 80.0, Color(0.98, 0.5, 0.2, 0.85 if held else 0.5))
-	draw_arc(ac, 80.0, 0.0, TAU, 56, Color(1, 1, 1, 0.65), 4.0)
-	draw_string(font, ac + Vector2(-40.0, 12.0), "ATK", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color.WHITE)
-
-	# ACT: interact with what is in reach (label shows what it is)
-	var ap: Vector2 = game.act_pos(s)
-	var lab: String = game.act_label()
-	var can_act := lab != ""
-	draw_circle(ap, 60.0, Color(0.2, 0.8, 0.7, 0.8 if can_act else 0.35))
-	draw_arc(ap, 60.0, 0.0, TAU, 48, Color(1, 1, 1, 0.7), 4.0)
-	draw_string(font, ap + Vector2(-44.0, 10.0), LOC.t("act"), HORIZONTAL_ALIGNMENT_CENTER, 88, 28, Color.WHITE)
-	if can_act:
-		draw_string(font, ap + Vector2(-300.0, -74.0), lab, HORIZONTAL_ALIGNMENT_RIGHT, 280, 24, Color.WHITE)
-
-	# BAG (opens the bag tab in the pause menu)
-	var bc: Vector2 = game.bag_pos(s)
-	draw_circle(bc, 40.0, Color(0.25, 0.45, 0.95, 0.75))
-	draw_arc(bc, 40.0, 0.0, TAU, 40, Color(1, 1, 1, 0.6), 3.0)
-	draw_string(font, bc + Vector2(-30.0, 8.0), LOC.t("bag"), HORIZONTAL_ALIGNMENT_CENTER, 60, 22, Color.WHITE)
-
-	# Quickbar: bottom row of the bag, keys 1-5
-	if game.inv.size() >= 25:
-		for i in 5:
-			var qc: Vector2 = game.qb_pos(i, s)
-			var st = game.inv[20 + i]
-			draw_circle(qc, 38.0, Color(0.05, 0.04, 0.1, 0.7))
-			draw_arc(qc, 38.0, 0.0, TAU, 32, Color(1, 1, 1, 0.45), 3.0)
-			if st != null:
-				var d: Dictionary = ITEMS.get_item(str(st["id"]))
-				draw_string(font, qc + Vector2(-34.0, 6.0), str(d.get("abbr", "?")), HORIZONTAL_ALIGNMENT_CENTER, 68, 18, Color.WHITE)
-				draw_string(font, qc + Vector2(-34.0, 26.0), "x%d" % int(st["n"]), HORIZONTAL_ALIGNMENT_CENTER, 68, 16, Color(1, 1, 1, 0.8))
-			draw_string(font, qc + Vector2(-38.0, -26.0), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1, 0.6))
-
-	# MENU (top right, away from the other buttons)
-	var mc: Vector2 = game.menu_pos(s)
-	draw_circle(mc, 36.0, Color(0, 0, 0, 0.45))
-	draw_arc(mc, 36.0, 0.0, TAU, 40, Color(1, 1, 1, 0.5), 3.0)
-	draw_rect(Rect2(mc + Vector2(-12, -11), Vector2(8, 22)), Color.WHITE)
-	draw_rect(Rect2(mc + Vector2(4, -11), Vector2(8, 22)), Color.WHITE)
 
 	# Status card
 	draw_rect(Rect2(16, 16, 340, 104), Color(0, 0, 0, 0.42))
