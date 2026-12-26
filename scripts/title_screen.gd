@@ -4,6 +4,7 @@ extends CanvasLayer
 ## Emits play_requested when the player presses Play (or A / Enter).
 
 signal play_requested
+signal options_requested
 
 var _t := 0.0
 var _prompt: Label
@@ -64,11 +65,18 @@ func _ready() -> void:
 	_prompt.add_theme_font_size_override("font_size", 16)
 	left.add_child(_prompt)
 
+	var opts := _menu_button("OPTIONS")
+	opts.pressed.connect(func() -> void: options_requested.emit())
+	left.add_child(opts)
+
 	_play.call_deferred("grab_focus")
 
 
 func _process(delta: float) -> void:
 	_t += delta
+	for o in get_tree().get_nodes_in_group("options"):
+		if o.visible:
+			return
 	_prompt.modulate.a = 0.45 + 0.55 * absf(sin(_t * 2.2))
 	if Input.is_action_just_pressed("btn_a") and _play.visible:
 		play_requested.emit()

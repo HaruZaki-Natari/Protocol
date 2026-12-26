@@ -4,9 +4,11 @@ extends RefCounted
 ## Lightweight pixel-style particle effects. Each burst is a short CPUParticles3D with square,
 ## camera-facing quads, so it stays cheap on phones. Bursts free themselves after they finish.
 
+static var particle_scale := 1.0
+
 static func burst(parent: Node, pos: Vector3, color: Color, amount: int, speed: float, gravity: float, life: float, size: float) -> void:
 	var p := CPUParticles3D.new()
-	p.amount = amount
+	p.amount = maxi(1, int(amount * particle_scale))
 	p.lifetime = life
 	p.one_shot = true
 	p.explosiveness = 1.0

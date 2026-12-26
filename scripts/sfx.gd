@@ -197,6 +197,7 @@ static func play_at(parent: Node, sound_name: String, pos: Vector3, pitch_var: f
 	p.stream = get_stream(sound_name)
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.volume_db = volume_db
+	p.bus = "SFX"
 	p.unit_size = 6.0
 	p.max_distance = 40.0
 	parent.add_child(p)

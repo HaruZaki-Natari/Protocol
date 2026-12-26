@@ -19,6 +19,7 @@ const TITLE_SCRIPT := preload("res://scripts/title_screen.gd")
 const LOADING_SCRIPT := preload("res://scripts/loading_screen.gd")
 const PAUSE_SCRIPT := preload("res://scripts/pause_menu.gd")
 const EDIT_SCRIPT := preload("res://scripts/edit_toolbar.gd")
+const OPTIONS_SCRIPT := preload("res://scripts/options_menu.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
@@ -37,6 +38,7 @@ var _pending_def: Dictionary = {}
 var _pause = null
 var _edit_bar = null
 var editing_layout := false
+var _options = null
 var _road_mat: StandardMaterial3D
 var _side_mat: StandardMaterial3D
 var _park_mat: StandardMaterial3D
@@ -104,6 +106,10 @@ func _ready() -> void:
 	_title = TITLE_SCRIPT.new()
 	add_child(_title)
 	_title.play_requested.connect(_on_play)
+	_title.options_requested.connect(open_options)
+	GameSettings.apply()
+	_options = OPTIONS_SCRIPT.new()
+	add_child(_options)
 	_pause = PAUSE_SCRIPT.new()
 	_pause.world = self
 	add_child(_pause)
@@ -171,7 +177,8 @@ func add_to_level(n: Node) -> void:
 
 
 func shake(amount: float) -> void:
-	_shake = maxf(_shake, amount)
+	if GameSettings.get_val("shake"):
+		_shake = maxf(_shake, amount)
 
 
 func on_kill() -> void:
@@ -251,6 +258,14 @@ func _set_hud(on: bool) -> void:
 			n.set_active(on)
 		else:
 			n.visible = on
+
+
+func options_open() -> bool:
+	return _options != null and _options.visible
+
+
+func open_options() -> void:
+	_options.open()
 
 
 func in_run() -> bool:

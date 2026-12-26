@@ -20,6 +20,8 @@ const DEFAULTS := {
 	"open_map": {"anchor": Vector2(0.5, 1.0), "off": Vector2(66.0, -38.0), "s": 1.0},
 	"btn_rt": {"anchor": Vector2(1.0, 0.0), "off": Vector2(-99.0, 112.0), "s": 1.0},
 }
+static var mirror := false
+
 const MIN_SCALE := 0.6
 const MAX_SCALE := 1.6
 
@@ -44,10 +46,18 @@ static func _ensure() -> void:
 			_data[k]["s"] = cfg.get_value(k, "s")
 
 
+static func _anchor(d: Dictionary) -> Vector2:
+	var a: Vector2 = d["anchor"]
+	return Vector2(1.0 - a.x, a.y) if mirror else a
+
+
 static func center(key: String, view: Vector2) -> Vector2:
 	_ensure()
 	var d: Dictionary = _data[key]
-	return (d["anchor"] as Vector2) * view + (d["off"] as Vector2) * float(d["s"])
+	var off: Vector2 = d["off"]
+	if mirror:
+		off.x = -off.x
+	return _anchor(d) * view + off * float(d["s"])
 
 
 static func scale_of(key: String) -> float:
@@ -60,7 +70,10 @@ static func move_to(key: String, pos: Vector2, view: Vector2) -> void:
 	_ensure()
 	var d: Dictionary = _data[key]
 	var clamped := Vector2(clampf(pos.x, 0.0, view.x), clampf(pos.y, 0.0, view.y))
-	d["off"] = (clamped - (d["anchor"] as Vector2) * view) / float(d["s"])
+	var off := (clamped - _anchor(d) * view) / float(d["s"])
+	if mirror:
+		off.x = -off.x
+	d["off"] = off
 
 
 static func set_scale(key: String, s: float) -> void:

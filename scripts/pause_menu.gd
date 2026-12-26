@@ -72,6 +72,7 @@ func _ready() -> void:
 
 	_first = _menu_button("RESUME", _close)
 	col.add_child(_first)
+	col.add_child(_menu_button("OPTIONS", _on_options))
 	col.add_child(_menu_button("EDIT BUTTONS", _on_edit))
 	col.add_child(_menu_button("BACK TO TITLE", _on_title))
 	col.add_child(_menu_button("QUIT GAME", func() -> void: get_tree().quit()))
@@ -86,11 +87,15 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if world == null:
 		return
+	if world.options_open():
+		return
 	if Input.is_action_just_pressed("open_menu") and not world.editing_layout:
 		if _open:
 			_close()
 		elif world.in_run():
 			_show()
+	elif _open and Input.is_action_just_pressed("ui_cancel"):
+		_close()
 
 
 func _show() -> void:
@@ -111,6 +116,10 @@ func _close() -> void:
 	_open = false
 	visible = false
 	get_tree().paused = false
+
+
+func _on_options() -> void:
+	world.open_options()
 
 
 func _on_edit() -> void:
