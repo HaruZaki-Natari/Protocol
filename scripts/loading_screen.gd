@@ -56,7 +56,7 @@ func _ready() -> void:
 	_spot.size = Vector2(900.0, 900.0)
 	_spot.position = Vector2(640.0 - 450.0, 360.0 - 450.0)
 	_spot.pivot_offset = Vector2(450.0, 450.0)
-	_spot.blend_mode = CanvasItem.BLEND_MODE_ADD
+	_spot.material = _additive()
 	_spot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_spot)
 
@@ -132,3 +132,10 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	_sprite.position.y = 300.0 - 150.0 + sin(_t * 3.0) * 4.0
+
+
+# Additive blend for glows: CanvasItem has no blend_mode constant; it goes through a CanvasItemMaterial.
+func _additive() -> CanvasItemMaterial:
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return m

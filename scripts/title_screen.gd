@@ -112,7 +112,7 @@ func _logo() -> Control:
 	sweep.size = Vector2(220.0, 130.0)
 	sweep.position = Vector2(-240.0, 0.0)
 	sweep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sweep.blend_mode = CanvasItem.BLEND_MODE_ADD
+	sweep.material = _additive()
 	box.add_child(sweep)
 
 	var tw := create_tween().set_loops()
@@ -132,3 +132,10 @@ func _menu_button(text: String) -> Button:
 	b.custom_minimum_size = Vector2(280.0, 54.0)
 	b.add_theme_font_size_override("font_size", 24)
 	return b
+
+
+# Additive blend for glows: CanvasItem has no blend_mode constant; it goes through a CanvasItemMaterial.
+func _additive() -> CanvasItemMaterial:
+	var m := CanvasItemMaterial.new()
+	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return m

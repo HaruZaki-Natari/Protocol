@@ -163,7 +163,7 @@ func _fps_row() -> void:
 	var h := _row("Frame rate cap")
 	var b := _button("%d FPS" % int(GameSettings.get_val("fps")), 200.0)
 	b.pressed.connect(func() -> void:
-		var next := {30: 60, 60: 120, 120: 30}[int(GameSettings.get_val("fps"))]
+		var next: int = {30: 60, 60: 120, 120: 30}[int(GameSettings.get_val("fps"))]
 		GameSettings.set_val("fps", next)
 		GameSettings.apply()
 		b.text = "%d FPS" % next)
