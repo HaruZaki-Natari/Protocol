@@ -7,7 +7,7 @@ config_version=5
 
 config/name="Protocol"
 config/description="Protocol - top-down pixel roguelike"
-config/version="0.11.5"
+config/version="0.11.6"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.3", "Mobile")
 

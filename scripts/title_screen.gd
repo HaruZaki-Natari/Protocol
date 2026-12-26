@@ -56,9 +56,9 @@ func _ready() -> void:
 	_play = _menu_button("PLAY")
 	_play.pressed.connect(func() -> void: play_requested.emit())
 	left.add_child(_play)
-	var quit := _menu_button("QUIT")
-	quit.pressed.connect(func() -> void: get_tree().quit())
-	left.add_child(quit)
+	var quit_btn := _menu_button("QUIT")
+	quit_btn.pressed.connect(func() -> void: get_tree().quit())
+	left.add_child(quit_btn)
 
 	_prompt = Label.new()
 	_prompt.text = "PRESS A OR ENTER TO START"
@@ -118,8 +118,12 @@ func _logo() -> Control:
 	var tw := create_tween().set_loops()
 	tw.tween_property(sweep, "position:x", 720.0, 1.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_interval(2.6)
-	tw.tween_callback(func() -> void: sweep.position.x = -240.0)
+	tw.tween_callback(_reset_sweep.bind(sweep))
 	return box
+
+
+func _reset_sweep(sweep: TextureRect) -> void:
+	sweep.position.x = -240.0
 
 
 func _menu_button(text: String) -> Button:

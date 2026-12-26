@@ -145,8 +145,8 @@ func _shop_at(gx: int, gy: int) -> Dictionary:
 	var info := {}
 	for i in n:
 		var k := (start + i) % n
-		var pre := SHOP_PREFIX[k % SHOP_PREFIX.size()]
-		var ty := k / SHOP_PREFIX.size()
+		var pre: String = SHOP_PREFIX[k % SHOP_PREFIX.size()]
+		var ty: int = k / SHOP_PREFIX.size()
 		var name := "%s %s" % [pre, SHOP_TYPES[ty]]
 		if not _used_names.has(name):
 			_used_names[name] = true
