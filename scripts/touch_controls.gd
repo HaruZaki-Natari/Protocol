@@ -114,6 +114,16 @@ func _process(_delta: float) -> void:
 		queue_redraw()
 
 
+## The car the hero is in, or null.
+func _driven_car():
+	if _world == null or not is_instance_valid(_world) or not _world.has_method("in_run"):
+		return null
+	var pl = _world.get("player")
+	if pl == null:
+		return null
+	return pl.in_vehicle
+
+
 func _center(key: String) -> Vector2:
 	return TouchLayout.center(key, size)
 
@@ -259,6 +269,16 @@ func _draw() -> void:
 	var ss := TouchLayout.scale_of("stick")
 	draw_arc(c, STICK_RADIUS * ss, 0.0, TAU, 48, BLUEPRINT_DIM, 2.0)
 	var knob_alpha := 0.5 if _owned.values().has("stick") else 0.3
+	var car = _driven_car()
+	if car != null and GameSettings.get_val("drive_wheel"):
+		# In a car with wheel steering: the ring becomes a steering wheel that turns with the stick.
+		var ang: float = car.wheel_angle * 0.9
+		draw_arc(c, STICK_RADIUS * ss * 0.92, 0.0, TAU, 48, BLUEPRINT, 6.0)
+		for i in 3:
+			var sp := -ang + TAU * float(i) / 3.0 + PI * 0.5
+			draw_line(c, c + Vector2(cos(sp), -sin(sp)) * STICK_RADIUS * ss * 0.9, BLUEPRINT, 4.0)
+		draw_circle(c, STICK_RADIUS * ss * 0.16, BLUEPRINT)
+		knob_alpha = 0.0
 	var knob_pos := c + Vector2(stick.x, -stick.y) * (STICK_RADIUS - KNOB_RADIUS) * ss
 	draw_circle(knob_pos, KNOB_RADIUS * ss, Color(BLUEPRINT.r, BLUEPRINT.g, BLUEPRINT.b, knob_alpha))
 
@@ -302,6 +322,10 @@ func _draw() -> void:
 		var label: String = BUTTON_LABELS[btn]
 		if btn == "btn_y":
 			label = CONTEXT_LABELS[_context]
+		elif _driven_car() != null and btn == "btn_a":
+			label = "GAS"
+		elif _driven_car() != null and btn == "btn_x":
+			label = "DRIFT"
 		_text_center(p, label, int(22 * s) if label.length() > 1 else int(28 * s))
 
 	for key in PILL_LABELS:

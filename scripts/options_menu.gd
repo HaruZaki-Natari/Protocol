@@ -119,6 +119,7 @@ func _show_tab(t: String) -> void:
 			_fps_row()
 		"CONTROLS":
 			_toggle("Left-handed touch layout", "mirror")
+			_toggle("Steering wheel driving", "drive_wheel")
 			for pair in GameSettings.REMAP:
 				_rebind_row(pair[0], pair[1])
 	for b in _tab_row.get_children():

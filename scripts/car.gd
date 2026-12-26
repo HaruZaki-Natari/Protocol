@@ -1,7 +1,9 @@
 extends CharacterBody3D
 
 ## Drivable car. Parked cars sit on roads; press Y near one to get in, Y again to get out.
-## Left stick / WASD: throttle and steering. Hitting people hurts them; hard crashes spark.
+## Left stick / WASD: throttle and steering. A (hold): gas. X (hold): drift, which swings the nose
+## round and bleeds a little speed. The setting "Steering wheel driving" makes the stick turn a
+## wheel that eases back to centre. Hitting people hurts them; hard crashes spark.
 
 const MAX_SPEED := 12.0
 const REVERSE_SPEED := 5.0
@@ -14,6 +16,7 @@ const DEADZONE := 0.12
 var occupied := false
 var speed := 0.0
 var yaw := 0.0
+var wheel_angle := 0.0   # -1..1, what the steering wheel shows
 
 var _sprite: Sprite3D
 var _smoke_t := 0.0
@@ -46,16 +49,28 @@ func _physics_process(delta: float) -> void:
 		speed = 0.0
 		return
 	var inp := _input_vec()
-	if inp.y > 0.1:
-		speed += ACCEL * delta * inp.y
+	var gas := Input.is_action_pressed("btn_a")
+	var drift := Input.is_action_pressed("btn_x") and absf(speed) > 3.0
+	var throttle := maxf(inp.y, 1.0 if gas else 0.0)
+	if throttle > 0.1:
+		speed += ACCEL * delta * throttle
 	elif inp.y < -0.1:
 		speed -= BRAKE * delta * -inp.y
 	else:
 		speed = move_toward(speed, 0.0, FRICTION * delta)
+	if drift:
+		speed = move_toward(speed, 0.0, 3.0 * delta)
 	speed = clampf(speed, -REVERSE_SPEED, MAX_SPEED)
 
+	# Steering: straight from the stick, or through a wheel that turns with the stick and eases back.
+	var steer := inp.x
+	if GameSettings.get_val("drive_wheel"):
+		wheel_angle = move_toward(wheel_angle, inp.x, delta * 3.0)
+		steer = wheel_angle
+	else:
+		wheel_angle = inp.x
 	var speed_factor := clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
-	yaw -= inp.x * STEER_RATE * speed_factor * delta * signf(speed)
+	yaw -= steer * STEER_RATE * speed_factor * delta * signf(speed) * (1.6 if drift else 1.0)
 	rotation.y = yaw
 
 	var forward := -transform.basis.z
@@ -77,7 +92,7 @@ func _physics_process(delta: float) -> void:
 				get_parent().shake(0.3)
 
 	_smoke_t -= delta
-	if absf(inp.x) > 0.6 and absf(speed) > 6.0 and _smoke_t <= 0.0:
+	if (absf(inp.x) > 0.6 and absf(speed) > 6.0 or drift) and _smoke_t <= 0.0:
 		_smoke_t = 0.12
 		Vfx.dust(get_parent(), global_position)
 	_exhaust_t -= delta

@@ -27,6 +27,7 @@ const DEFAULTS := {
 	"fps": 60,
 	"mirror": false,
 	"lang": "en",
+	"drive_wheel": false,
 	"keys": {},
 }
 
