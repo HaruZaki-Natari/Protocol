@@ -289,7 +289,10 @@ func is_solid_at(p: Vector3) -> bool:
 
 ## Called by a house when it is demolished, so the rubble stops blocking and the house is not rebuilt.
 func mark_gone(gx: int, gy: int) -> void:
-	_gone[Vector2i(gx, gy)] = true
+	# gx, gy is the house's top-left cell; the whole 2x2 block stops blocking.
+	for dx in 2:
+		for dy in 2:
+			_gone[Vector2i(gx + dx, gy + dy)] = true
 
 
 func add_to_level(n: Node) -> void:
@@ -522,8 +525,12 @@ func _build_chunk(c: Vector2i) -> Node3D:
 					var z := zone_at(gx, gy)
 					var center := Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)
 					if z == Z_RESIDENTIAL:
-						if not _gone.has(Vector2i(gx, gy)):
-							spawns.append({"type": "house", "pos": center, "gx": gx, "gy": gy})
+						# A house covers a 2x2 block of cells; only its top-left cell spawns it.
+						var ax := gx - posmod(gx, 2)
+						var ay := gy - posmod(gy, 2)
+						if gx == ax and gy == ay and not _gone.has(Vector2i(gx, gy)):
+							var hc := Vector3((gx + 1) * CELL, 0.0, (gy + 1) * CELL)
+							spawns.append({"type": "house", "pos": hc, "gx": gx, "gy": gy})
 					else:
 						var h := building_height(gx, gy)
 						st_bld.set_color(ZONE_TINT[z])

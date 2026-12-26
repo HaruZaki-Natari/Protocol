@@ -4,7 +4,7 @@ extends Node3D
 
 const SPEED := 18.0
 const HIT_RADIUS := 0.7
-const HOUSE_RADIUS := 1.5   # houses are big and stop bolts at their walls, so they count from further out
+const HOUSE_RADIUS := 2.3   # houses are big and stop bolts at their walls, so they count from further out
 
 var dir := Vector3(0.0, 0.0, -1.0)
 var damage := 1

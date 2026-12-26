@@ -5,6 +5,8 @@ extends Node3D
 ## the roof flies off, the top floor drops, and the rest falls into rubble that stays on the street.
 
 const CELL := 2.0
+const S := 2.0             # the house plan is drawn for one cell and stretched to a 2x2 footprint
+const HALF := CELL * S * 0.5
 const FH := 1.0            # floor height
 const SLAB := 0.08         # floor slab thickness
 const W := 0.12            # wall thickness
@@ -86,7 +88,7 @@ func setup(cx: int, cy: int, w) -> void:
 	add_child(body)
 	for f in floors:
 		var shp := BoxShape3D.new()
-		shp.size = Vector3(CELL, FH, CELL)
+		shp.size = Vector3(CELL * S, FH, CELL * S)
 		var col := CollisionShape3D.new()
 		col.shape = shp
 		col.position = Vector3(0.0, f * FH + FH * 0.5, 0.0)
@@ -115,6 +117,8 @@ func setup(cx: int, cy: int, w) -> void:
 	_roof_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_roof_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
 	_roof_node.material_override = _roof_mat
+	# Roofless cutaway: the rooms are always visible from above. The roof is kept for the pop effect.
+	_roof_node.visible = false
 	add_child(_roof_node)
 
 
@@ -130,7 +134,7 @@ func _process(delta: float) -> void:
 	if pl == null or not is_instance_valid(pl):
 		return
 	var d := Vector2(pl.global_position.x - global_position.x, pl.global_position.z - global_position.z).length()
-	var target := 0.12 if d < CELL * 1.1 else 1.0
+	var target := 0.12 if d < HALF + 0.6 else 1.0
 	if absf(target - _roof_alpha) < 0.01:
 		return
 	_roof_alpha = target
@@ -151,8 +155,8 @@ static func _shared_mat() -> StandardMaterial3D:
 
 ## One coloured box. Coordinates are cell-local (0..2) and get centred on the house origin.
 func _cb(st: SurfaceTool, x0: float, y0: float, z0: float, x1: float, y1: float, z1: float, col: Color) -> void:
-	var a := Vector3(x0 - CELL * 0.5, y0, z0 - CELL * 0.5)
-	var b := Vector3(x1 - CELL * 0.5, y1, z1 - CELL * 0.5)
+	var a := Vector3((x0 - CELL * 0.5) * S, y0, (z0 - CELL * 0.5) * S)
+	var b := Vector3((x1 - CELL * 0.5) * S, y1, (z1 - CELL * 0.5) * S)
 	var quads := [
 		[Vector3(a.x, b.y, a.z), Vector3(b.x, b.y, a.z), Vector3(b.x, b.y, b.z), Vector3(a.x, b.y, b.z), Vector3.UP],
 		[Vector3(a.x, a.y, b.z), Vector3(b.x, a.y, b.z), Vector3(b.x, b.y, b.z), Vector3(a.x, b.y, b.z), Vector3.BACK],
