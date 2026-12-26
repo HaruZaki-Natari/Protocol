@@ -131,6 +131,8 @@ func setup(cx: int, cy: int, w) -> void:
 	add_child(_roof_node)
 
 
+const SIDE_T := W * S      # wall thickness in world units
+
 ## Wall sections as [side, from, to, is_door] in cell units. The ground-floor south side has a door in the middle.
 func _seg_ranges(ground: bool) -> Array:
 	var out: Array = []
