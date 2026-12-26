@@ -116,6 +116,11 @@ func _draw() -> void:
 	draw_circle(base, STICK_R, Color(1, 1, 1, 0.16 if active else 0.07))
 	draw_arc(base, STICK_R, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0)
 	draw_circle(base + game.stick * 60.0, 38.0, Color(1, 1, 1, 0.42))
+	# Direction marks on the ring, as on the reference layout.
+	for d in [Vector2(0, -1), Vector2(1, 0), Vector2(0, 1), Vector2(-1, 0)]:
+		var tip: Vector2 = base + d * (STICK_R - 12.0)
+		var side := Vector2(-d.y, d.x) * 9.0
+		draw_colored_polygon(PackedVector2Array([tip + d * 8.0, tip - side, tip + side]), Color(1, 1, 1, 0.4))
 
 	# Touch buttons: solid discs with a white rim and a label.
 	for sl in _slots:
@@ -123,9 +128,10 @@ func _draw() -> void:
 		var r := float(sl["r"])
 		var col: Color = sl["col"]
 		var a: float = 0.38 if bool(sl["dim"]) else 0.82
-		draw_circle(c + Vector2(0, 4), r, Color(0, 0, 0, 0.35))
-		draw_circle(c, r, Color(col.r, col.g, col.b, a))
-		draw_arc(c, r, 0.0, TAU, 40, Color(1, 1, 1, 0.85), 4.0)
+		draw_circle(c + Vector2(0, 5), r, Color(0, 0, 0, 0.4))
+		draw_circle(c, r, Color(0.09, 0.14, 0.2, a))
+		draw_arc(c, r - 6.0, 0.0, TAU, 40, Color(col.r, col.g, col.b, a), 5.0)
+		draw_arc(c, r, 0.0, TAU, 40, Color(0.75, 0.9, 1.0, 0.85), 3.0)
 		var lines: PackedStringArray = str(sl["text"]).split("\n")
 		var fs := int(sl["fs"])
 		var y0 := c.y + fs * 0.35 - (lines.size() - 1) * fs * 0.6

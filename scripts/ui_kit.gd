@@ -45,7 +45,7 @@ static func key_box(col: Color, state := "normal") -> StyleBoxFlat:
 	return sb
 
 
-static func button(text: String, col := ACCENT, width := 380.0) -> Button:
+static func button(text: String, col := ACCENT, width := 380.0, icon := "") -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(width, 88.0)
@@ -57,14 +57,85 @@ static func button(text: String, col := ACCENT, width := 380.0) -> Button:
 	b.add_theme_color_override("font_hover_color", Color.WHITE)
 	b.add_theme_color_override("font_pressed_color", Color.WHITE)
 	b.add_theme_color_override("font_disabled_color", MUTED)
-	b.add_theme_stylebox_override("normal", key_box(col))
-	b.add_theme_stylebox_override("hover", key_box(col, "hover"))
-	b.add_theme_stylebox_override("pressed", key_box(col, "pressed"))
-	b.add_theme_stylebox_override("focus", key_box(col))
-	b.add_theme_stylebox_override("disabled", key_box(MUTED.darkened(0.45)))
+	var left := 84.0 if icon != "" else 16.0
+	b.add_theme_stylebox_override("normal", frame_box(col, "normal", left))
+	b.add_theme_stylebox_override("hover", frame_box(col, "hover", left))
+	b.add_theme_stylebox_override("pressed", frame_box(col, "pressed", left))
+	b.add_theme_stylebox_override("focus", frame_box(col, "normal", left))
+	b.add_theme_stylebox_override("disabled", frame_box(MUTED.darkened(0.45), "disabled", left))
+	# Gold corner brackets and a pixel icon, drawn on top of the panel.
+	b.draw.connect(_frame_draw.bind(b, icon, col))
 	b.button_down.connect(_press.bind(b, 0.94))
 	b.button_up.connect(_press.bind(b, 1.0))
 	return b
+
+
+## Dark slate panel with a coloured rim and a heavier bottom edge (pressed buttons sink).
+static func frame_box(col: Color, state := "normal", left := 84.0) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	var fill := Color(0.085, 0.13, 0.19, 0.94)
+	if state == "hover":
+		fill = Color(0.11, 0.18, 0.26, 0.96)
+	elif state == "pressed":
+		fill = Color(0.06, 0.1, 0.15, 0.98)
+	elif state == "disabled":
+		fill = Color(0.1, 0.1, 0.13, 0.8)
+	sb.bg_color = fill
+	sb.set_corner_radius_all(6)
+	sb.set_border_width_all(3)
+	sb.border_color = col.lightened(0.25) if state != "pressed" else col
+	sb.border_width_bottom = 3 if state == "pressed" else 7
+	sb.shadow_color = Color(0, 0, 0, 0.45)
+	sb.shadow_size = 4
+	sb.shadow_offset = Vector2(0, 3)
+	sb.content_margin_left = left
+	sb.content_margin_right = 20.0
+	sb.content_margin_top = 8.0
+	sb.content_margin_bottom = 10.0
+	return sb
+
+
+static func _frame_draw(b: Button, icon: String, col: Color) -> void:
+	var w := b.size.x
+	var h := b.size.y
+	var gold := Color("#e8b96a")
+	var L := 14.0
+	var m := 5.0
+	var corners := [[Vector2(m, m), 1, 1], [Vector2(w - m, m), -1, 1], [Vector2(m, h - m), 1, -1], [Vector2(w - m, h - m), -1, -1]]
+	for c in corners:
+		var p: Vector2 = c[0]
+		var sx: float = c[1]
+		var sy: float = c[2]
+		b.draw_line(p, p + Vector2(sx * L, 0), gold, 4.0)
+		b.draw_line(p, p + Vector2(0, sy * L), gold, 4.0)
+	if icon == "":
+		return
+	var ctr := Vector2(44.0, h * 0.5)
+	var ic := Color.WHITE
+	match icon:
+		"play", "resume":
+			b.draw_colored_polygon(PackedVector2Array([ctr + Vector2(-8, -11), ctr + Vector2(-8, 11), ctr + Vector2(11, 0)]), ic)
+		"new":
+			b.draw_rect(Rect2(ctr + Vector2(-3, -12), Vector2(6, 24)), ic)
+			b.draw_rect(Rect2(ctr + Vector2(-12, -3), Vector2(24, 6)), ic)
+		"load":
+			b.draw_rect(Rect2(ctr + Vector2(-14, -6), Vector2(28, 19)), ic)
+			b.draw_rect(Rect2(ctr + Vector2(-14, -11), Vector2(12, 6)), ic)
+		"options":
+			b.draw_arc(ctr, 9.0, 0.0, TAU, 24, ic, 6.0)
+			for k in 4:
+				var a := k * TAU / 4.0
+				b.draw_rect(Rect2(ctr + Vector2(cos(a) * 11.0, sin(a) * 11.0) - Vector2(3, 3), Vector2(6, 6)), ic)
+		"art":
+			b.draw_arc(ctr, 12.0, 0.0, TAU, 28, ic, 4.0)
+			b.draw_circle(ctr + Vector2(-4, -3), 2.5, col)
+			b.draw_circle(ctr + Vector2(4, -4), 2.5, col)
+			b.draw_circle(ctr + Vector2(3, 4), 2.5, col)
+		"quit":
+			b.draw_rect(Rect2(ctr + Vector2(-11, -13), Vector2(16, 26)), ic, false, 4.0)
+			b.draw_circle(ctr + Vector2(5, 0), 2.5, ic)
+		_:
+			b.draw_colored_polygon(PackedVector2Array([ctr + Vector2(0, -10), ctr + Vector2(10, 0), ctr + Vector2(0, 10), ctr + Vector2(-10, 0)]), ic)
 
 
 static func _press(c: Control, s: float) -> void:

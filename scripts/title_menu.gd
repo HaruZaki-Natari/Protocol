@@ -7,7 +7,7 @@ const K := preload("res://scripts/ui_kit.gd")
 const LOC := preload("res://scripts/loc.gd")
 const SAVE := preload("res://scripts/save_system.gd")
 
-const VERSION := "0.0.14"
+const VERSION := "0.0.15"
 
 var _logo: Label
 var _t := 0.0
@@ -86,7 +86,10 @@ func _ready() -> void:
 
 
 func _add(v: VBoxContainer, action: String, text: String, col: Color, enabled: bool, delay: float, data: Dictionary = {}) -> void:
-	var b := K.button(text, col, 420.0)
+	var icon := action if action in ["resume", "new", "load", "options", "art", "quit"] else ""
+	if action == "resume":
+		icon = "play"
+	var b := K.button(text, col, 420.0, icon)
 	b.disabled = not enabled
 	if enabled:
 		b.pressed.connect(func() -> void: request.emit(action, data))
