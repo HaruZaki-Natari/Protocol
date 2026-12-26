@@ -437,7 +437,7 @@ func _input(event: InputEvent) -> void:
 				_open_pause(0)
 				return
 			if t.position.distance_to(bag_pos(vp)) <= 44.0:
-				_open_pause(0)
+				_open_pause(2)
 				return
 			for i in 5:
 				if t.position.distance_to(qb_pos(i, vp)) <= 36.0:

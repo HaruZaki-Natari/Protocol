@@ -1,5 +1,5 @@
 extends Control
-## Pause menu, phone style: STATUS, MAP and SETTINGS tabs, with CONTINUE / SAVE / TITLE.
+## Pause menu, phone style: STATUS, MAP, BAG and SETTINGS tabs, with CONTINUE / SAVE / TITLE.
 
 signal resume_requested
 signal save_requested
@@ -8,6 +8,10 @@ signal title_requested
 const K := preload("res://scripts/ui_kit.gd")
 const LOC := preload("res://scripts/loc.gd")
 const OPT := preload("res://scripts/options_menu.gd")
+const ITEMS := preload("res://scripts/items.gd")
+const BAG_COLS := 5
+const BAG_SIZE := 25
+const QUICK_START := 20
 
 var game = null
 var _tabs: Array = []
@@ -15,6 +19,10 @@ var _pages: Array = []
 var _stats: Label
 var _map_view: Control
 var _settings: VBoxContainer
+var _slots: Array = []
+var _bag_info: Label
+var _drop_btn: Button
+var _drop_mode := false
 var _tab := 0
 var _panel: Control
 
@@ -49,8 +57,8 @@ func _build() -> void:
 	var tabs := HBoxContainer.new()
 	tabs.add_theme_constant_override("separation", 14)
 	v.add_child(tabs)
-	var names: Array = [LOC.t("status"), LOC.t("map"), LOC.t("settings")]
-	for i in 3:
+	var names: Array = [LOC.t("status"), LOC.t("map"), LOC.t("bag"), LOC.t("settings")]
+	for i in 4:
 		var b := K.button(str(names[i]), K.MUTED, 300.0)
 		b.custom_minimum_size.y = 70.0
 		b.pressed.connect(_select_tab.bind(i))
@@ -73,6 +81,41 @@ func _build() -> void:
 	_map_view.draw.connect(_draw_map)
 	stack.add_child(_map_view)
 	_pages.append(_map_view)
+
+	var bag := HBoxContainer.new()
+	bag.add_theme_constant_override("separation", 22)
+	bag.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stack.add_child(bag)
+	var grid := GridContainer.new()
+	grid.columns = BAG_COLS
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	bag.add_child(grid)
+	_slots.clear()
+	for i in BAG_SIZE:
+		var sb := Button.new()
+		sb.custom_minimum_size = Vector2(100, 52)
+		sb.focus_mode = Control.FOCUS_NONE
+		sb.add_theme_font_override("font", K.font())
+		sb.add_theme_font_size_override("font_size", 19)
+		sb.add_theme_color_override("font_color", K.TEXT)
+		sb.pressed.connect(_on_slot.bind(i))
+		grid.add_child(sb)
+		_slots.append(sb)
+	var side := VBoxContainer.new()
+	side.custom_minimum_size = Vector2(330, 0)
+	side.add_theme_constant_override("separation", 14)
+	bag.add_child(side)
+	_bag_info = K.label("", 22, K.TEXT)
+	_bag_info.autowrap_mode = TextServer.AUTOWRAP_WORD
+	side.add_child(_bag_info)
+	_drop_btn = K.button(LOC.t("use"), K.TEAL, 300.0)
+	_drop_btn.custom_minimum_size.y = 70.0
+	_drop_btn.pressed.connect(_toggle_drop)
+	side.add_child(_drop_btn)
+	var qh := K.label(LOC.t("quick_help"), 18, K.MUTED)
+	side.add_child(qh)
+	_pages.append(bag)
 
 	var scroll := ScrollContainer.new()
 	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -121,6 +164,8 @@ func _select_tab(i: int) -> void:
 		_refresh_stats()
 	elif i == 1:
 		_map_view.queue_redraw()
+	elif i == 2:
+		_refresh_bag()
 	else:
 		_rebuild_settings()
 
@@ -140,7 +185,53 @@ func _on_settings_changed() -> void:
 	_tabs.clear()
 	_pages.clear()
 	_build()
-	_select_tab(2)
+	_select_tab(3)
+
+
+func _toggle_drop() -> void:
+	_drop_mode = not _drop_mode
+	_drop_btn.text = LOC.t("drop") if _drop_mode else LOC.t("use")
+	_drop_btn.add_theme_stylebox_override("normal", K.key_box(K.PINK if _drop_mode else K.TEAL))
+	_refresh_bag()
+
+
+func _on_slot(i: int) -> void:
+	if game == null:
+		return
+	if _drop_mode:
+		game.bag_drop(i)
+	else:
+		game.bag_use(i)
+	_refresh_bag()
+
+
+func _refresh_bag() -> void:
+	if game == null or _slots.size() != BAG_SIZE:
+		return
+	for i in BAG_SIZE:
+		var b: Button = _slots[i]
+		var st = game.inv[i]
+		var is_quick := i >= QUICK_START
+		if st == null:
+			b.text = "·" if not is_quick else "—"
+			b.add_theme_stylebox_override("normal", K.key_box(Color(0.16, 0.15, 0.24) if not is_quick else Color(0.22, 0.2, 0.32)))
+		else:
+			var id := str(st["id"])
+			var d: Dictionary = ITEMS.get_item(id)
+			b.text = "%s\n×%d" % [str(d.get("abbr", "?")), int(st["n"])]
+			var col := Color(str(d.get("color", "#555555"))).darkened(0.35)
+			if is_quick:
+				col = col.lightened(0.1)
+			b.add_theme_stylebox_override("normal", K.key_box(col))
+		b.add_theme_stylebox_override("hover", K.key_box(Color(0.3, 0.28, 0.42), "hover"))
+	var held := str(game.held)
+	var lines := PackedStringArray()
+	lines.append("%s: %s" % [LOC.t("holding"), ITEMS.name_of(held)])
+	lines.append("%s: %d" % [LOC.t("ammo"), int(game.count_item("bullet"))])
+	lines.append("%s: %d / %d" % [LOC.t("hp"), int(game.hp), int(game.hp_max)])
+	lines.append("")
+	lines.append(LOC.t("bag_help"))
+	_bag_info.text = "\n".join(lines)
 
 
 func _refresh_stats() -> void:
