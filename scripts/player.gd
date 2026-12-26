@@ -37,6 +37,7 @@ var _sprite: Sprite3D
 var _world = null
 var _touch = null
 var _anim := 0.0
+var _base := {}
 
 
 func _ready() -> void:
@@ -72,6 +73,7 @@ func setup(def: Dictionary) -> void:
 	_fire_dmg = def["fire_dmg"]
 	_melee_dmg = def["melee"]
 	_dash_cd_base = def["dash_cd"]
+	_base = {"hp": max_hp_v, "speed": _speed_mult, "fire_cd": _fire_cd_base, "fire_dmg": _fire_dmg, "melee": _melee_dmg, "dash_cd": _dash_cd_base}
 	_inv_t = 0.0
 	_knock = Vector3.ZERO
 	velocity = Vector3.ZERO
@@ -87,6 +89,20 @@ func place_at(pos: Vector3) -> void:
 
 func max_hp() -> int:
 	return max_hp_v
+
+
+## Applies skill-tree changes on top of the class base stats. Called after setup and after each purchase.
+func apply_mods(m: Dictionary) -> void:
+	if _base.is_empty():
+		return
+	var old_max := max_hp_v
+	max_hp_v = int(_base["hp"]) + int(m["hp"])
+	hp = clampi(hp + (max_hp_v - old_max), 1, max_hp_v)
+	_speed_mult = float(_base["speed"]) * (1.0 + float(m["speed"]))
+	_fire_cd_base = float(_base["fire_cd"]) * (1.0 - float(m["fire_cd"]))
+	_fire_dmg = int(_base["fire_dmg"]) + int(m["fire_dmg"])
+	_melee_dmg = int(_base["melee"]) + int(m["melee"])
+	_dash_cd_base = float(_base["dash_cd"]) * (1.0 - float(m["dash"]))
 
 
 func reset_for_new_run() -> void:

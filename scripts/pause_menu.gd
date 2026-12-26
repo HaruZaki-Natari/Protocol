@@ -72,6 +72,7 @@ func _ready() -> void:
 
 	_first = _menu_button("RESUME", _close)
 	col.add_child(_first)
+	col.add_child(_menu_button("CHARACTER", _on_character))
 	col.add_child(_menu_button("OPTIONS", _on_options))
 	col.add_child(_menu_button("EDIT BUTTONS", _on_edit))
 	col.add_child(_menu_button("BACK TO TITLE", _on_title))
@@ -87,7 +88,7 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if world == null:
 		return
-	if world.options_open() or world.dialogue.visible:
+	if world.options_open() or world.dialogue.visible or world.character_open():
 		return
 	if Input.is_action_just_pressed("open_menu") and not world.editing_layout:
 		if _open:
@@ -116,6 +117,16 @@ func _close() -> void:
 	_open = false
 	visible = false
 	get_tree().paused = false
+
+
+func _on_character() -> void:
+	_close()
+	world.open_character()
+
+
+## Called when the character menu closes.
+func reopen() -> void:
+	_show()
 
 
 func _on_options() -> void:

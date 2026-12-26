@@ -27,8 +27,13 @@ const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 const HOUSE_SCRIPT := preload("res://scripts/house.gd")
 const BANK_SCRIPT := preload("res://scripts/bank.gd")
+const CHARACTER_SCRIPT := preload("res://scripts/character_menu.gd")
+const SKILLS := preload("res://scripts/skills.gd")
 
 var kills := 0
+var skill_points := 0
+var skill_levels := {}
+var _char = null
 var money := 0
 var rep := Reputation.new()
 var missions = null
@@ -201,6 +206,9 @@ func _ready() -> void:
 	_pause = PAUSE_SCRIPT.new()
 	_pause.world = self
 	add_child(_pause)
+	_char = CHARACTER_SCRIPT.new()
+	_char.world = self
+	add_child(_char)
 	_edit_bar = EDIT_SCRIPT.new()
 	_edit_bar.world = self
 	add_child(_edit_bar)
@@ -295,6 +303,38 @@ func shake(amount: float) -> void:
 
 func on_kill() -> void:
 	kills += 1
+	if kills % 6 == 0:
+		skill_points += 1
+		var ui_node := get_tree().get_first_node_in_group("ui")
+		if ui_node:
+			ui_node.show_message("SKILL POINT +1")
+
+
+## Spends one skill point on a node. Returns false when there is no point or the node is maxed.
+func buy_skill(id: String) -> bool:
+	var lv := int(skill_levels.get(id, 0))
+	if skill_points <= 0 or lv >= SKILLS.node_max(id):
+		return false
+	skill_points -= 1
+	skill_levels[id] = lv + 1
+	if player:
+		player.apply_mods(SKILLS.mods(skill_levels))
+	return true
+
+
+func character_open() -> bool:
+	return _char != null and _char.visible
+
+
+func open_character() -> void:
+	_pause.visible = false
+	_pause._open = false
+	_char.open()
+
+
+## Character menu -> back to the pause menu.
+func close_character() -> void:
+	_pause.reopen()
 
 
 func nearest_car(pos: Vector3, max_dist: float) -> Node3D:
@@ -371,6 +411,9 @@ func _on_loading_done() -> void:
 	player.setup(_pending_def)
 	player.place_at(spawn_pos)
 	kills = 0
+	skill_points = 0
+	skill_levels = {}
+	player.apply_mods(SKILLS.mods(skill_levels))
 	money = 0
 	rep = Reputation.new()
 	missions.cancel()
