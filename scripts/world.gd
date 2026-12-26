@@ -22,6 +22,7 @@ const EDIT_SCRIPT := preload("res://scripts/edit_toolbar.gd")
 const OPTIONS_SCRIPT := preload("res://scripts/options_menu.gd")
 const MISSION_SCRIPT := preload("res://scripts/mission_system.gd")
 const DIALOGUE_SCRIPT := preload("res://scripts/dialogue.gd")
+const WORLD_MAP_SCRIPT := preload("res://scripts/world_map.gd")
 const NPC_SCRIPT := preload("res://scripts/npc.gd")
 const CAR_SCRIPT := preload("res://scripts/car.gd")
 
@@ -30,6 +31,7 @@ var money := 0
 var rep := Reputation.new()
 var missions = null
 var dialogue = null
+var map = null
 var player = null
 var spawn_pos := Vector3(3.0, 0.0, 3.0)
 
@@ -60,7 +62,46 @@ static func _h(x: int, y: int, salt: int) -> float:
 	return float(v % 10000) / 10000.0
 
 
+## Map: 3000 x 4000 world units (1500 x 2000 cells). Outside the map is solid.
+const CELLS_W := 1500
+const CELLS_H := 2000
+const MAP_W := 3000.0
+const MAP_H := 4000.0
+const Z_DOWNTOWN := 0
+const Z_RESIDENTIAL := 1
+const Z_INDUSTRIAL := 2
+const Z_PARK := 3
+const Z_STRIP := 4
+const ZONE_TINT := [Color(0.74, 0.8, 0.96), Color(1.0, 0.9, 0.74), Color(0.72, 0.72, 0.68), Color(1, 1, 1), Color(1.0, 0.82, 0.92)]
+const SHOP_PREFIX := ["Lucky", "Golden", "Neon", "Rusty", "Velvet", "Midnight", "Sunny", "Iron", "Copper", "Silver", "Crimson", "Jade", "Blue", "Old", "Happy", "Royal", "Lone", "Sky", "Honest", "Wild"]
+const SHOP_TYPES := ["Pawn Shop", "Pharmacy", "Convenience", "Tailor", "Gun Shop", "Noodle Bar", "Barber", "Pizza", "Electronics", "Bakery", "Tattoo", "Pet Store", "Cafe", "Hardware", "Florist", "Pawn & Loan", "Bike Repair", "Vinyl Records", "Donut Shop", "Laundromat"]
+const SHOP_COLORS := [Color(0.95, 0.8, 0.2), Color(0.3, 0.9, 0.5), Color(0.95, 0.35, 0.3), Color(0.6, 0.4, 0.95), Color(0.5, 0.5, 0.55), Color(1.0, 0.55, 0.2), Color(0.2, 0.7, 0.95), Color(1.0, 0.3, 0.5), Color(0.3, 0.8, 0.85), Color(0.95, 0.7, 0.5), Color(0.8, 0.3, 0.8), Color(0.6, 0.9, 0.4), Color(0.7, 0.5, 0.3), Color(0.9, 0.2, 0.2), Color(1.0, 0.6, 0.8), Color(0.9, 0.85, 0.5), Color(0.4, 0.6, 0.3), Color(0.5, 0.3, 0.7), Color(1.0, 0.75, 0.6), Color(0.4, 0.8, 0.7)]
+
+var _used_names := {}
+var _shop_cache := {}
+var shops: Array = []
+var _tree_tex: Texture2D
+
+
+## Districts are 4 x 4 blocks each, so neighbourhoods feel distinct.
+static func zone_at(gx: int, gy: int) -> int:
+	var cx := floori(float(gx) / float(BLOCK * 4))
+	var cy := floori(float(gy) / float(BLOCK * 4))
+	var r := _h(cx, cy, 91)
+	if r < 0.22:
+		return Z_DOWNTOWN
+	if r < 0.5:
+		return Z_RESIDENTIAL
+	if r < 0.68:
+		return Z_INDUSTRIAL
+	if r < 0.82:
+		return Z_PARK
+	return Z_STRIP
+
+
 static func kind_at(gx: int, gy: int) -> int:
+	if gx < 0 or gy < 0 or gx >= CELLS_W or gy >= CELLS_H:
+		return K_BUILDING
 	var mx := posmod(gx, BLOCK)
 	var my := posmod(gy, BLOCK)
 	if mx < 2 or my < 2:
@@ -70,13 +111,46 @@ static func kind_at(gx: int, gy: int) -> int:
 	if lx == 0 or ly == 0 or lx == 5 or ly == 5:
 		return K_SIDEWALK
 	var r := _h(gx, gy, WORLD_SEED)
-	if r < 0.12:
-		return K_PARK
-	return K_BUILDING
+	if zone_at(gx, gy) == Z_PARK:
+		return K_PARK if r < 0.55 else K_BUILDING
+	return K_PARK if r < 0.12 else K_BUILDING
 
 
 static func building_height(gx: int, gy: int) -> float:
-	return 1.6 + _h(gx, gy, 7) * 3.4
+	var r := _h(gx, gy, 7)
+	match zone_at(gx, gy):
+		Z_DOWNTOWN:
+			return 3.5 + r * 5.5
+		Z_RESIDENTIAL:
+			return 1.6 + r * 1.2
+		Z_INDUSTRIAL:
+			return 1.3 + r * 0.5
+		Z_STRIP:
+			return 2.2 + r * 1.6
+	return 2.0
+
+
+## Each shop gets a unique name for the whole session, and is remembered per cell.
+func _shop_at(gx: int, gy: int) -> Dictionary:
+	var key := Vector2i(gx, gy)
+	if _shop_cache.has(key):
+		return _shop_cache[key]
+	var n := SHOP_PREFIX.size() * SHOP_TYPES.size()
+	var start := int(_h(gx, gy, 41) * n) % n
+	var info := {}
+	for i in n:
+		var k := (start + i) % n
+		var pre := SHOP_PREFIX[k % SHOP_PREFIX.size()]
+		var ty := k / SHOP_PREFIX.size()
+		var name := "%s %s" % [pre, SHOP_TYPES[ty]]
+		if not _used_names.has(name):
+			_used_names[name] = true
+			info = {"name": name, "type": ty, "color": SHOP_COLORS[ty], "pos": Vector3((gx + 0.5) * CELL, 0.0, (gy + 0.5) * CELL)}
+			break
+	_shop_cache[key] = info
+	if not info.is_empty():
+		shops.append(info)
+	return info
 
 
 # ---------- lifecycle ----------
@@ -89,6 +163,9 @@ func _ready() -> void:
 	_side_mat = _tex_mat("res://art/game/road.png", Color(0.72, 0.7, 0.66))
 	_park_mat = _tex_mat("res://art/game/road.png", Color(0.3, 0.62, 0.28))
 	_bld_mat = _tex_mat("res://art/game/building.png", Color(1, 1, 1))
+	_bld_mat.vertex_color_use_as_albedo = true
+	_tree_tex = load("res://art/game/tree.png") as Texture2D
+	_build_bounds()
 
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_ORTHOGONAL
@@ -122,6 +199,9 @@ func _ready() -> void:
 	_edit_bar = EDIT_SCRIPT.new()
 	_edit_bar.world = self
 	add_child(_edit_bar)
+	map = WORLD_MAP_SCRIPT.new()
+	add_child(map)
+	map.setup(self)
 	missions = MISSION_SCRIPT.new()
 	missions.world = self
 	add_child(missions)
@@ -166,13 +246,19 @@ func _chunk_of(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / (CHUNK * CELL)), floori(p.z / (CHUNK * CELL)))
 
 
+func _in_map(c: Vector2i) -> bool:
+	return c.x >= 0 and c.y >= 0 and c.x * CHUNK < CELLS_W and c.y * CHUNK < CELLS_H
+
+
 func _request(c: Vector2i) -> void:
+	if not _in_map(c):
+		return
 	if not _chunks.has(c) and not _queue.has(c):
 		_queue.append(c)
 
 
 func _load_chunk(c: Vector2i) -> void:
-	if _chunks.has(c):
+	if not _in_map(c) or _chunks.has(c):
 		return
 	_chunks[c] = _build_chunk(c)
 
@@ -341,12 +427,14 @@ func _build_chunk(c: Vector2i) -> Node3D:
 	var counts := [0, 0, 0, 0]
 	var body := StaticBody3D.new()
 	root.add_child(body)
-	var spawns := []
+	var spawns: Array = []
 
 	for ly in CHUNK:
 		for lx in CHUNK:
 			var gx := c.x * CHUNK + lx
 			var gy := c.y * CHUNK + ly
+			if gx >= CELLS_W or gy >= CELLS_H:
+				continue
 			var k := kind_at(gx, gy)
 			var x0 := gx * CELL
 			var z0 := gy * CELL
@@ -356,19 +444,25 @@ func _build_chunk(c: Vector2i) -> Node3D:
 					_flat(st_road, x0, z0, 0.0)
 					counts[0] += 1
 					if seed_r < 0.05 and posmod(gx, BLOCK) != 0 and posmod(gy, BLOCK) != 0 and posmod(gx, BLOCK) != 1 and posmod(gy, BLOCK) != 1:
-						spawns.append([CAR_SCRIPT, Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)])
+						spawns.append({"type": "car", "pos": Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)})
 				K_SIDEWALK:
 					_flat(st_side, x0, z0, 0.0)
 					counts[1] += 1
 					if seed_r < 0.06:
-						spawns.append([NPC_SCRIPT, Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)])
+						spawns.append({"type": "npc", "pos": Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)})
+					elif seed_r > 0.94:
+						spawns.append({"type": "tree", "pos": Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)})
 				K_PARK:
 					_flat(st_park, x0, z0, 0.0)
 					counts[2] += 1
+					if _h(gx, gy, 53) < 0.45:
+						spawns.append({"type": "tree", "pos": Vector3(x0 + CELL * 0.5, 0.0, z0 + CELL * 0.5)})
 				K_BUILDING:
 					_flat(st_road, x0, z0, 0.0)
 					counts[0] += 1
+					var z := zone_at(gx, gy)
 					var h := building_height(gx, gy)
+					st_bld.set_color(ZONE_TINT[z])
 					_box(st_bld, x0, z0, h)
 					counts[3] += 1
 					var shape := BoxShape3D.new()
@@ -377,6 +471,10 @@ func _build_chunk(c: Vector2i) -> Node3D:
 					col.shape = shape
 					col.position = Vector3(x0 + CELL * 0.5, h * 0.5, z0 + CELL * 0.5)
 					body.add_child(col)
+					if (z == Z_DOWNTOWN or z == Z_STRIP) and _h(gx, gy, 31) < 0.12 and kind_at(gx, gy + 1) == K_SIDEWALK:
+						var info := _shop_at(gx, gy)
+						if not info.is_empty():
+							spawns.append({"type": "shop", "pos": Vector3(x0, 0.0, z0), "info": info, "h": h})
 
 	var mats := [_road_mat, _side_mat, _park_mat, _bld_mat]
 	var sts := [st_road, st_side, st_park, st_bld]
@@ -389,13 +487,58 @@ func _build_chunk(c: Vector2i) -> Node3D:
 	root.add_child(mi)
 
 	for sp in spawns:
-		var node = sp[0].new()
-		if sp[0] == NPC_SCRIPT:
-			node.hostile = _h(int(sp[1].x), int(sp[1].z), 23) < 0.2
-			node.target = player
-		root.add_child(node)
-		node.global_position = sp[1]
+		match sp["type"]:
+			"tree":
+				root.add_child(_make_tree(sp["pos"]))
+			"shop":
+				_make_shop(root, sp["pos"], sp["info"], sp["h"])
+			"car":
+				var car = CAR_SCRIPT.new()
+				root.add_child(car)
+				car.global_position = sp["pos"]
+			"npc":
+				var npc = NPC_SCRIPT.new()
+				npc.hostile = _h(int(sp["pos"].x), int(sp["pos"].z), 23) < 0.2
+				npc.target = player
+				root.add_child(npc)
+				npc.global_position = sp["pos"]
 	return root
+
+
+func _make_tree(pos: Vector3) -> Sprite3D:
+	var s := Sprite3D.new()
+	s.texture = _tree_tex
+	s.pixel_size = 0.022
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	s.shaded = false
+	var jitter := Vector3(_h(int(pos.x), int(pos.z), 61) - 0.5, 0.0, _h(int(pos.x), int(pos.z), 67) - 0.5) * 1.2
+	s.position = pos + jitter + Vector3(0.0, 1.05, 0.0)
+	return s
+
+
+## Storefront: coloured awning over the sidewalk and a sign on the front of the building.
+func _make_shop(root: Node3D, pos: Vector3, info: Dictionary, h: float) -> void:
+	var awning := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = Vector3(1.9, 0.14, 0.7)
+	awning.mesh = bm
+	var am := StandardMaterial3D.new()
+	am.albedo_color = info["color"]
+	awning.material_override = am
+	awning.position = pos + Vector3(1.0, 1.15, CELL + 0.35)
+	root.add_child(awning)
+
+	var sign := Label3D.new()
+	sign.text = info["name"]
+	sign.font_size = 34
+	sign.pixel_size = 0.011
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.outline_size = 8
+	sign.modulate = (info["color"] as Color).lightened(0.35)
+	sign.position = pos + Vector3(1.0, minf(h, 2.6) - 0.35, CELL + 0.1)
+	root.add_child(sign)
 
 
 func _flat(st: SurfaceTool, x0: float, z0: float, y: float) -> void:
@@ -422,6 +565,25 @@ func _tri(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n
 		st.set_normal(n)
 		st.set_uv(uvs[i])
 		st.add_vertex(pts[i])
+
+
+## Invisible-edge walls around the 3000 x 4000 map so nobody walks off it.
+func _build_bounds() -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	var walls := [
+		[Vector3(-2.0, 3.0, MAP_H * 0.5), Vector3(4.0, 6.0, MAP_H)],
+		[Vector3(MAP_W + 2.0, 3.0, MAP_H * 0.5), Vector3(4.0, 6.0, MAP_H)],
+		[Vector3(MAP_W * 0.5, 3.0, -2.0), Vector3(MAP_W, 6.0, 4.0)],
+		[Vector3(MAP_W * 0.5, 3.0, MAP_H + 2.0), Vector3(MAP_W, 6.0, 4.0)],
+	]
+	for w in walls:
+		var shp := BoxShape3D.new()
+		shp.size = w[1]
+		var col := CollisionShape3D.new()
+		col.shape = shp
+		col.position = w[0]
+		body.add_child(col)
 
 
 func _tex_mat(path: String, tint: Color) -> StandardMaterial3D:
