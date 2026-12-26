@@ -84,6 +84,7 @@ var msg_t := 0.0
 var map_tex: ImageTexture
 var camera: Camera2D
 var hud = null
+var roof_tex: Texture2D = null
 var pause = null
 var _autosave_t := 0.0
 var shop_ui = null
@@ -883,15 +884,15 @@ func _draw() -> void:
 		if a <= 0.02:
 			continue
 		var rc: Color = bd["roof"]
-		var body := rc
-		body.a = a
-		var lit := rc.lightened(0.18)
-		lit.a = a
-		var shade := rc.darkened(0.3)
-		shade.a = a
-		draw_rect(Rect2(rx, ry, rw, rh), body)
-		draw_rect(Rect2(rx + 6.0, ry + 6.0, rw - 12.0, 6.0), lit)
-		draw_rect(Rect2(rx, ry + rh - 8.0, rw, 8.0), shade)
+		if roof_tex == null:
+			roof_tex = load("res://art/tiles/roof.png") as Texture2D
+		# Textured shingle slab, tinted to this building's roof colour. Source size follows the slab size.
+		var tint := Color(minf(rc.r * 1.6, 1.0), minf(rc.g * 1.6, 1.0), minf(rc.b * 1.6, 1.0), a)
+		if roof_tex != null:
+			var src := Rect2(0, 0, minf(float(int(bd["w"])) * 96.0, 1536.0), minf(float(int(bd["h"]) - 1) * 96.0, 1536.0))
+			draw_texture_rect_region(roof_tex, Rect2(rx, ry, rw, rh), src, tint)
+		else:
+			draw_rect(Rect2(rx, ry, rw, rh), Color(rc.r, rc.g, rc.b, a))
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_hero()
