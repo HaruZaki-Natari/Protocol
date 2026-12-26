@@ -930,7 +930,7 @@ func _draw_tile(tx: int, ty: int) -> void:
 	if b >= 0 and k == WG.K_WALL and roof_a[b] > 0.02:
 		var roof: Color = w.buildings[b]["roof"]
 		var face_h := 12.0
-		var has_face := w.kind_at(tx, ty + 1) != WG.K_WALL
+		var has_face: bool = int(w.kind_at(tx, ty + 1)) != WG.K_WALL
 		var top_h := float(TILE) - face_h if has_face else float(TILE)
 		var top_c := roof
 		top_c.a = roof_a[b]
@@ -1029,7 +1029,8 @@ func _draw_slime(s: Dictionary) -> void:
 	draw_rect(Rect2(p + Vector2(2, -5), Vector2(3, 3)), Color("#101018"))
 
 
-func _draw_hc() -> void:
+func _draw_hero() -> void:
+	var hc := Vector2(hero.x, hero.y * TILT_Y)
 	draw_rect(Rect2(hc + Vector2(-9, -3), Vector2(18, 6)), Color(0, 0, 0, 0.3))
 	if hurt_t > 0.0 and int(hurt_t * 12.0) % 2 == 0:
 		return
