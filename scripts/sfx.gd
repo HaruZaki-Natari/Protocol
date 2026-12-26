@@ -131,6 +131,7 @@ static func _engine(rng: RandomNumberGenerator) -> PackedFloat32Array:
 		var s3 := _saw(p * 84.0)     # 168 Hz
 		lp += (rng.randf() * 2.0 - 1.0 - lp) * a
 		out[i] = s1 * 0.22 + s2 * 0.12 + s3 * 0.06 + lp * 0.08
+	return out
 
 
 static func _saw(cycles: float) -> float:

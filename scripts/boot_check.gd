@@ -46,7 +46,7 @@ func _process(delta: float) -> void:
 		elif world.get("_title") == null:
 			_show("STARTUP STOPPED\nWorld started but never built the title screen.\nSomething in world.gd's _ready() failed. Check the scripts it calls: title, loading, class select, missions, dialogue, options, pause, world map.\n\nTap to dismiss.", Color(0.5, 0.05, 0.05, 0.95))
 		elif _problems.is_empty():
-			_show("Protocol 0.11.1 · boot OK", Color(0, 0, 0, 0.6), true)
+			_show("Protocol 0.11.2 · boot OK", Color(0, 0, 0, 0.6), true)
 
 
 func _input(event: InputEvent) -> void:
