@@ -183,15 +183,15 @@ func _physics_process(delta: float) -> void:
 	if mag > 0.01:
 		facing = dir.normalized()
 
+	# Swimming: slower, no dash, the body sits lower in the water.
+	var swimming: bool = _world != null and _world.water_at(global_position)
+	var swim_k := 0.55 if swimming else 1.0
+	_sprite.position.y = 0.55 if swimming else 0.8
 	if Input.is_action_just_pressed("btn_x") and _dash_cd <= 0.0 and not swimming:
 		_dash_t = DASH_TIME
 		_dash_cd = _dash_cd_base
 		_inv_t = maxf(_inv_t, DASH_TIME + 0.1)
 
-	# Swimming: slower, no dash, the body sits lower in the water.
-	var swimming: bool = _world != null and _world.water_at(global_position)
-	var swim_k := 0.55 if swimming else 1.0
-	_sprite.position.y = 0.55 if swimming else 0.8
 	var walk := BASE_WALK * _speed_mult * swim_k
 	var run := BASE_RUN * _speed_mult * swim_k
 	var want := Vector3.ZERO
