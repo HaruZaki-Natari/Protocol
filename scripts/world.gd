@@ -435,6 +435,7 @@ func buy_good(info: Dictionary, i: int) -> bool:
 	var ui_node := get_tree().get_first_node_in_group("ui")
 	if ui_node:
 		ui_node.show_message("%s: %s" % [g["name"], g["desc"]])
+	Sfx.play_ui(self, "buy")
 	return true
 
 

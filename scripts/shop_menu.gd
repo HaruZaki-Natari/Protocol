@@ -113,6 +113,7 @@ func _refresh() -> void:
 
 
 func _buy(i: int) -> void:
+	Sfx.play_ui(self, "click")
 	var g: Dictionary = ShopGoods.for_type(int(_info["type"]))[i]
 	if world.buy_good(_info, i):
 		_msg.text = "Bought %s" % g["name"]

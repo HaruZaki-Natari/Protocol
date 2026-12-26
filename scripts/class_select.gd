@@ -95,7 +95,9 @@ func _card(def: Dictionary) -> Control:
 	btn.mouse_exited.connect(func() -> void: _lift(btn, 1.0))
 	btn.button_down.connect(func() -> void: _lift(btn, 0.97))
 	btn.button_up.connect(func() -> void: _lift(btn, 1.04 if btn.is_hovered() else 1.0))
-	btn.pressed.connect(func() -> void: chosen.emit(def["id"]))
+	btn.pressed.connect(func() -> void:
+		Sfx.play_ui(self, "click")
+		chosen.emit(def["id"]))
 
 	var v := VBoxContainer.new()
 	v.set_anchors_preset(Control.PRESET_FULL_RECT)

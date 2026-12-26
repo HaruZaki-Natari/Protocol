@@ -19,6 +19,10 @@ var yaw := 0.0
 var wheel_angle := 0.0   # -1..1, what the steering wheel shows
 var _ram_t := 0.0        # RB in the car: a short ram burst
 var _ram_cd := 0.0
+var car_hp := 10         # hard crashes wear the car down; at 0 it is broken until repaired
+var _rb_hold := 0.0      # holding RB while stopped repairs the car
+const CAR_HP_MAX := 10
+const REPAIR_TIME := 1.2
 
 var _sprite: Sprite3D
 var _smoke_t := 0.0
@@ -53,9 +57,19 @@ func _physics_process(delta: float) -> void:
 	var inp := _input_vec()
 	var gas := Input.is_action_pressed("btn_a")
 	var drift := Input.is_action_pressed("btn_x") and absf(speed) > 3.0
-	if Input.is_action_just_pressed("btn_rb") and _ram_cd <= 0.0:
+	# RB: tap while moving to ram; hold while stopped to repair.
+	if Input.is_action_just_pressed("btn_rb") and _ram_cd <= 0.0 and absf(speed) >= 2.0 and car_hp > 0:
 		_ram_t = 0.6
 		_ram_cd = 2.0
+		Sfx.play_at(get_parent(), "ram", global_position, 0.05, -4.0)
+	if Input.is_action_pressed("btn_rb") and absf(speed) < 1.0 and car_hp < CAR_HP_MAX:
+		_rb_hold += delta
+		if _rb_hold >= REPAIR_TIME:
+			_rb_hold = 0.0
+			car_hp = CAR_HP_MAX
+			Sfx.play_at(get_parent(), "repair", global_position, 0.05, -4.0)
+	else:
+		_rb_hold = 0.0
 	_ram_t = maxf(0.0, _ram_t - delta)
 	_ram_cd = maxf(0.0, _ram_cd - delta)
 	var ramming := _ram_t > 0.0
@@ -69,6 +83,8 @@ func _physics_process(delta: float) -> void:
 	if drift:
 		speed = move_toward(speed, 0.0, 3.0 * delta)
 	speed = clampf(speed, -REVERSE_SPEED, MAX_SPEED * (1.5 if ramming else 1.0))
+	if car_hp <= 0:
+		speed = move_toward(speed, 0.0, BRAKE * delta)
 
 	# Steering: straight from the stick, or through a wheel that turns with the stick and eases back.
 	var steer := inp.x
@@ -95,6 +111,7 @@ func _physics_process(delta: float) -> void:
 			Sfx.play_at(get_tree().root, "hurt", global_position, 0.1, -4.0)
 		elif hard and c and not c.is_in_group("car"):
 			Vfx.sparks(get_parent(), global_position + Vector3(0, 0.6, 0))
+			car_hp = maxi(0, car_hp - 1)
 			speed *= -0.2
 			if get_parent().has_method("shake"):
 				get_parent().shake(0.3)

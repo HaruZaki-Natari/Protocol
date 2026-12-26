@@ -242,7 +242,7 @@ func _breach_near(from: Vector3) -> void:
 	Vfx.burst(get_parent(), at, Color(0.55, 0.55, 0.58, 0.8), 8, 1.5, -0.8, 1.4, 0.4)
 	for i in 8:
 		_spawn_rubble(at, out)
-	Sfx.play_at(get_tree().root, "hit", at, 0.2, -1.0)
+	Sfx.play_at(get_tree().root, "smash", at, 0.12, -1.0)
 	if world:
 		world.shake(0.3)
 		world.show_message("WALL BROKEN")

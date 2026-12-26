@@ -6,6 +6,10 @@ extends CanvasLayer
 var _hearts: HBoxContainer
 var _kills: Label
 var _skills: Label
+var _car_panel: PanelContainer
+var _car_label: Label
+var _car_fill: ColorRect
+var _car_hint: Label
 var _money: Label
 var _rep_name: Label
 var _rep_track: ColorRect
@@ -99,6 +103,30 @@ func _ready() -> void:
 	_hint.visible = false
 	add_child(_hint)
 
+	# Car status while driving: condition bar, and how to repair when stopped.
+	_car_panel = PanelContainer.new()
+	_car_panel.add_theme_stylebox_override("panel", UIStyle.panel_box(12))
+	_car_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_car_panel.offset_left = -170.0
+	_car_panel.offset_right = 170.0
+	_car_panel.offset_top = 12.0
+	_car_panel.visible = false
+	add_child(_car_panel)
+	var cv := VBoxContainer.new()
+	cv.add_theme_constant_override("separation", 4)
+	_car_panel.add_child(cv)
+	_car_label = _label(16, Color(0.9, 0.93, 0.98))
+	cv.add_child(_car_label)
+	var track := ColorRect.new()
+	track.color = Color(0.12, 0.13, 0.17)
+	track.custom_minimum_size = Vector2(300.0, 12.0)
+	cv.add_child(track)
+	_car_fill = ColorRect.new()
+	_car_fill.size = Vector2(300.0, 12.0)
+	track.add_child(_car_fill)
+	_car_hint = _label(14, Color(0.98, 0.78, 0.38))
+	cv.add_child(_car_hint)
+
 	_msg = Label.new()
 	_msg.anchor_left = 0.5
 	_msg.anchor_right = 0.5
@@ -163,6 +191,20 @@ func _process(delta: float) -> void:
 		elif _player and _world.nearest_car(_player.global_position, 2.4) != null:
 			_hint.text = Loc.t("enter_car")
 			_hint.visible = true
+
+	_car_panel.visible = _player != null and _player.in_vehicle != null
+	if _car_panel.visible:
+		var car = _player.in_vehicle
+		var ratio := clampf(float(car.car_hp) / float(car.CAR_HP_MAX), 0.0, 1.0)
+		_car_label.text = "CAR  %d / %d" % [car.car_hp, car.CAR_HP_MAX]
+		_car_fill.size.x = 300.0 * ratio
+		_car_fill.color = Color(0.9, 0.3, 0.25).lerp(Color(0.4, 0.9, 0.45), ratio)
+		if car.car_hp <= 0:
+			_car_hint.text = "BROKEN: stop and hold RB to repair"
+		elif car.car_hp < car.CAR_HP_MAX and absf(car.speed) < 1.0:
+			_car_hint.text = "Hold RB to repair"
+		else:
+			_car_hint.text = "A gas   X drift   RB ram"
 
 	_msg_t = maxf(0.0, _msg_t - delta)
 	_msg.modulate.a = clampf(_msg_t, 0.0, 1.0)

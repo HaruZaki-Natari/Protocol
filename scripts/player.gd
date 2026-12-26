@@ -39,6 +39,7 @@ var _touch = null
 var _anim := 0.0
 var _base := {}
 var _swim_t := 0.0
+var _splash_n := 0
 var _buffs := {}   # kind -> {"mult": float, "t": seconds left}, from shop goods
 
 
@@ -205,6 +206,9 @@ func _physics_process(delta: float) -> void:
 	if moving and swimming and _swim_t <= 0.0:
 		_swim_t = 0.3
 		Vfx.swim_ripple(self)
+		if _splash_n % 2 == 0:
+			Sfx.play_at(get_parent(), "splash", global_position, 0.1, -16.0)
+		_splash_n += 1
 	elif moving and not swimming and _dust_t <= 0.0:
 		_dust_t = 0.2
 		Vfx.footstep(self)
