@@ -9,6 +9,7 @@ const NEW_GAME := preload("res://scripts/new_game_menu.gd")
 const LOAD_MENU := preload("res://scripts/load_menu.gd")
 const OPTIONS := preload("res://scripts/options_menu.gd")
 const GAME := preload("res://scripts/game.gd")
+const ISO_TEST := preload("res://scripts/iso_test.gd")
 
 var ui: CanvasLayer
 var fade: ColorRect
@@ -74,8 +75,17 @@ func _on_title(action: String, data: Dictionary) -> void:
 			start_game({}, SAVE.read(slot), slot)
 		"options":
 			show_options()
+		"art":
+			show_art()
 		"quit":
 			get_tree().quit()
+
+
+func show_art() -> void:
+	_clear()
+	var a = ISO_TEST.new()
+	a.back_requested.connect(show_title)
+	_set_screen(a)
 
 
 func show_new() -> void:

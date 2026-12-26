@@ -7,7 +7,7 @@ const K := preload("res://scripts/ui_kit.gd")
 const LOC := preload("res://scripts/loc.gd")
 const SAVE := preload("res://scripts/save_system.gd")
 
-const VERSION := "0.0.10"
+const VERSION := "0.0.11"
 
 var _logo: Label
 var _t := 0.0
@@ -76,6 +76,8 @@ func _ready() -> void:
 	_add(v, "load", LOC.t("load_game"), K.BLUE, true, delay)
 	delay += 0.08
 	_add(v, "options", LOC.t("options"), K.TEAL, true, delay)
+	delay += 0.08
+	_add(v, "art", "ART TEST", K.BLUE, true, delay)
 	delay += 0.08
 	_add(v, "", LOC.t("multiplayer"), K.MUTED, false, delay)
 	delay += 0.08
