@@ -63,6 +63,10 @@ var _floor_nodes: Array = []
 var _floor_cols: Array = []
 var _wall_col := Color.WHITE
 var _roof_col := Color.WHITE
+var _roof_mat: StandardMaterial3D = null
+var _roof_alpha := 1.0
+var _peek_t := 0.0
+var _fade_tw: Tween = null
 
 
 ## Builds the house for cell (cx, cy). The same cell always gives the same house.
@@ -106,7 +110,34 @@ func setup(cx: int, cy: int, w) -> void:
 	rs.set_material(mat)
 	_roof_node = MeshInstance3D.new()
 	_roof_node.mesh = rs.commit()
+	# Own transparent copy of the material, so this roof can fade without touching other houses.
+	_roof_mat = mat.duplicate() as StandardMaterial3D
+	_roof_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_roof_mat.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	_roof_node.material_override = _roof_mat
 	add_child(_roof_node)
+
+
+## Fades the roof out while the player is inside or right next to the house, so the rooms show.
+func _process(delta: float) -> void:
+	if _roof_node == null or _roof_mat == null or world == null:
+		return
+	_peek_t -= delta
+	if _peek_t > 0.0:
+		return
+	_peek_t = 0.15
+	var pl = world.get("player")
+	if pl == null or not is_instance_valid(pl):
+		return
+	var d := Vector2(pl.global_position.x - global_position.x, pl.global_position.z - global_position.z).length()
+	var target := 0.12 if d < CELL * 1.1 else 1.0
+	if absf(target - _roof_alpha) < 0.01:
+		return
+	_roof_alpha = target
+	if _fade_tw and _fade_tw.is_valid():
+		_fade_tw.kill()
+	_fade_tw = create_tween()
+	_fade_tw.tween_property(_roof_mat, "albedo_color:a", target, 0.25)
 
 
 static func _shared_mat() -> StandardMaterial3D:
