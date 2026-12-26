@@ -1037,17 +1037,51 @@ func _draw_hero() -> void:
 	var bob := -2.0 if (moving and int(walk_t) % 2 == 1) else 0.0
 	var flip := face.x < -0.2
 	var top := hc + Vector2(-10.0, -24.0 + bob)
+	# Walk swing: -1..1 while moving, 0 when standing still.
+	var sw := sin(walk_t) if moving else 0.0
+
+	# Body: the sprite rows 0-9 except the arm columns (drawn below so they can swing) and the legs.
 	for y in SPRITE.size():
 		var row: String = SPRITE[y]
+		if y >= 10:
+			continue
 		for x in row.length():
-			var sx := 9 - x if flip else x
-			var col := _sprite_color(row.substr(sx, 1))
-			if col.a > 0.0:
-				draw_rect(Rect2(top + Vector2(x * 2, y * 2), Vector2(2, 2)), col)
+			if y >= 6 and y <= 8 and (x == 0 or x == 9):
+				continue
+			var ch := row.substr(x, 1)
+			_cell(top, x, y, ch, flip)
+
+	# Legs: two columns, the stride moves each foot sideways and lifts it on its forward swing.
+	for leg in 2:
+		var sign_f := 1.0 if leg == 0 else -1.0
+		var base_x := 2 if leg == 0 else 6
+		var dx := int(round(sw * sign_f))
+		var lift := 1 if sw * sign_f > 0.5 else 0
+		for x in [base_x + dx, base_x + 1 + dx]:
+			_cell(top, x, 10, "p", flip)
+		_cell(top, base_x + dx, 11 - lift, "w", flip)
+		_cell(top, base_x + 1 + dx, 11 - lift, "w", flip)
+
+	# Arms: left and right swing in opposite directions, from the shoulder at row 6.
+	for arm in 2:
+		var base := 0 if arm == 0 else 9
+		var adx := int(round(sw * (1.0 if arm == 0 else -1.0)))
+		_cell(top, base + adx, 6, "b", flip)
+		_cell(top, base + adx, 7, "b", flip)
+		_cell(top, base + adx, 8, "s", flip)
+
 	if slash_t > 0.0:
 		var a := face.angle()
 		var reach := 44.0
 		draw_arc(hc, reach, a - 1.1, a + 1.1, 16, Color(slash_col.r, slash_col.g, slash_col.b, slash_t / 0.2), 5.0)
+
+
+## One sprite pixel (2x2 screen px). Mirrors the x position when the hero faces left.
+func _cell(top: Vector2, x: int, y: int, ch: String, flip: bool) -> void:
+	var cx := 9 - x if flip else x
+	var col := _sprite_color(ch)
+	if col.a > 0.0:
+		draw_rect(Rect2(top + Vector2(cx * 2, y * 2), Vector2(2, 2)), col)
 
 
 func _sprite_color(ch: String) -> Color:
