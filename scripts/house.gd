@@ -32,23 +32,6 @@ const DARK_SLAB := Color(0.3, 0.29, 0.3)
 const BRICK := Color(0.6, 0.3, 0.25)
 const WATER := Color(0.6, 0.85, 1.0)
 
-## Floor plans in cell-local coordinates (0..2). Rooms are [x0, z0, x1, z1, type].
-## Interior walls are [x0, z0, x1, z1]. The front (z = 2) is the street side and has the door.
-const GROUND_PLANS := [
-	{"rooms": [[0, 0, 1, 1, "bed"], [1, 0, 2, 1, "bath"], [0, 1, 1, 2, "living"], [1, 1, 2, 2, "kitchen"]],
-		"walls": [[0.94, 0, 1.06, 1.0], [0.94, 1.0, 1.06, 2.0], [0, 0.94, 0.88, 1.06], [1.12, 0.94, 2, 1.06]]},
-	{"rooms": [[0, 0, 1, 2, "kitchen"], [1, 0, 2, 1, "bath"], [1, 1, 2, 2, "living"]],
-		"walls": [[0.94, 0, 1.06, 2.0], [1.0, 0.94, 2.0, 1.06]]},
-]
-const UPPER_PLANS := [
-	{"rooms": [[0, 0, 1, 1, "bed"], [1, 0, 2, 1, "bath"], [0, 1, 1, 2, "bed"], [1, 1, 2, 2, "bed"]],
-		"walls": [[0.94, 0, 1.06, 1.0], [0.94, 1.0, 1.06, 2.0], [0, 0.94, 0.88, 1.06], [1.12, 0.94, 2, 1.06]]},
-	{"rooms": [[0, 0, 1, 2, "study"], [1, 0, 2, 1, "bath"], [1, 1, 2, 2, "bed"]],
-		"walls": [[0.94, 0, 1.06, 2.0], [1.0, 0.94, 2.0, 1.06]]},
-	{"rooms": [[0, 0, 2, 1, "bed"], [0, 1, 1, 2, "bath"], [1, 1, 2, 2, "bed"]],
-		"walls": [[0.94, 1.0, 1.06, 2.0], [0, 0.94, 0.85, 1.06], [1.15, 0.94, 2, 1.06]]},
-]
-
 static var _mat_cache: StandardMaterial3D = null
 
 var gx := 0
@@ -176,20 +159,109 @@ func _fur(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float,
 	_cb(st, x0, y, z0, x1, y + h, z1, col)
 
 
+## One floor: a generated layout of 3 to 6 rooms with doorway gaps, then the walls, then furniture.
 func _build_floor(st: SurfaceTool, f: int) -> void:
 	var base := f * FH
-	var plans: Array = GROUND_PLANS if f == 0 else UPPER_PLANS
-	var plan: Dictionary = plans[_rng.randi() % plans.size()]
 	if f > 0:
 		_cb(st, 0, base, 0, CELL, base + SLAB, CELL, DARK_SLAB)
 	var wi := _wall_col.lightened(0.18)
+	var plan := _gen_plan(f == 0)
 	for r in plan["rooms"]:
 		_room_floor(st, r, base)
 	for w in plan["walls"]:
 		_cb(st, w[0], base + SLAB, w[1], w[2], base + FH, w[3], wi)
+	# Thin trim along each interior wall, so the rooms read as walled rooms from above.
+	for w in plan["walls"]:
+		_cb(st, w[0] - 0.02, base + SLAB, w[1] - 0.02, w[2] + 0.02, base + SLAB + 0.05, w[3] + 0.02, wi.darkened(0.25))
 	_exterior(st, base, f == 0)
 	for r in plan["rooms"]:
 		_furnish(st, r, base)
+
+
+const WALL_T := 0.12
+
+## Splits the 2x2 footprint into rooms. Rooms are [x0, z0, x1, z1, kind]; walls are [x0, z0, x1, z1].
+func _gen_plan(ground: bool) -> Dictionary:
+	var xs := 0.7 + _rng.randf() * 0.6
+	var zs := 0.7 + _rng.randf() * 0.6
+	var rects: Array = [[0.0, 0.0, xs, zs], [xs, 0.0, 2.0, zs], [0.0, zs, xs, 2.0], [xs, zs, 2.0, 2.0]]
+	var walls: Array = []
+	_wall_run(walls, true, xs, 0.0, zs)          # vertical wall between the west and east halves, north
+	_wall_run(walls, true, xs, zs, 2.0)          # and south
+	_wall_run(walls, false, zs, 0.0, 2.0)        # horizontal wall across the whole house
+	# Split one or two rooms further for a third and fourth room.
+	for _i in 1 + _rng.randi() % 2:
+		var k := _rng.randi() % rects.size()
+		var r: Array = rects[k]
+		var w := float(r[2]) - float(r[0])
+		var d := float(r[3]) - float(r[1])
+		if w < 1.1 and d < 1.1:
+			continue
+		rects.remove_at(k)
+		if w >= d:
+			var m := (float(r[0]) + float(r[2])) * 0.5 + _rng.randf_range(-0.2, 0.2)
+			_wall_run(walls, true, m, float(r[1]), float(r[3]))
+			rects.append([r[0], r[1], m, r[3]])
+			rects.append([m, r[1], r[2], r[3]])
+		else:
+			var m := (float(r[1]) + float(r[3])) * 0.5 + _rng.randf_range(-0.2, 0.2)
+			_wall_run(walls, false, m, float(r[0]), float(r[2]))
+			rects.append([r[0], r[1], r[2], m])
+			rects.append([r[0], m, r[2], r[3]])
+	# Assign kinds: biggest room is the living room on the ground floor (or a bedroom above),
+	# the next one is the kitchen (ground) or a bedroom, the smallest is the bathroom.
+	rects.sort_custom(func(a, b) -> bool: return _area(a) > _area(b))
+	var rooms: Array = []
+	for i in rects.size():
+		var r: Array = rects[i]
+		var kind := "bed"
+		if i == 0:
+			kind = "living" if ground else "bed"
+		elif i == 1 and ground:
+			kind = "kitchen"
+		elif i == rects.size() - 1:
+			kind = "bath"
+		elif not ground and _rng.randf() < 0.3:
+			kind = "study"
+		elif ground and _rng.randf() < 0.35:
+			kind = "study"
+		rooms.append([r[0], r[1], r[2], r[3], kind])
+	# Always at least one bathroom: promote the smallest room if the list had none.
+	var has_bath := false
+	for r in rooms:
+		if r[4] == "bath":
+			has_bath = true
+	if not has_bath and rooms.size() > 2:
+		rooms[rooms.size() - 1][4] = "bath"
+	return {"rooms": rooms, "walls": walls}
+
+
+func _area(r: Array) -> float:
+	return (float(r[2]) - float(r[0])) * (float(r[3]) - float(r[1]))
+
+
+## A full interior wall with one doorway gap, so rooms connect the way houses do.
+## vertical = true: the wall runs along z at x = pos, from a to b. Otherwise it runs along x at z = pos.
+func _wall_run(walls: Array, vertical: bool, pos: float, a: float, b: float) -> void:
+	var lo := pos - WALL_T * 0.5
+	var hi := pos + WALL_T * 0.5
+	var length := b - a
+	if length < 1.0:
+		_push_wall(walls, vertical, lo, hi, a, b)
+		return
+	var gap := 0.5
+	var g0 := a + 0.25 + _rng.randf() * (length - gap - 0.5)
+	_push_wall(walls, vertical, lo, hi, a, g0)
+	_push_wall(walls, vertical, lo, hi, g0 + gap, b)
+
+
+func _push_wall(walls: Array, vertical: bool, lo: float, hi: float, a: float, b: float) -> void:
+	if b - a < 0.02:
+		return
+	if vertical:
+		walls.append([lo, a, hi, b])
+	else:
+		walls.append([a, lo, b, hi])
 
 
 func _room_floor(st: SurfaceTool, r: Array, base: float) -> void:
@@ -211,8 +283,8 @@ func _room_floor(st: SurfaceTool, r: Array, base: float) -> void:
 						c = CHECK_A if (i + j) % 2 == 0 else CHECK_B
 					_cb(st, x0 + i * hw, y0, z0 + j * hd, x0 + (i + 1) * hw, y1, z0 + (j + 1) * hd, c)
 		"living":
-			for i in 3:
-				var sw := (x1 - x0) / 3.0
+			for i in 4:
+				var sw := (x1 - x0) / 4.0
 				_cb(st, x0 + i * sw, y0, z0, x0 + (i + 1) * sw, y1, z1, WOOD if i % 2 == 0 else WOOD_LIGHT)
 		"study":
 			_cb(st, x0, y0, z0, x1, y1, z1, WOOD_DARK)
@@ -248,48 +320,140 @@ func _exterior(st: SurfaceTool, base: float, ground: bool) -> void:
 		_cb(st, 1.3, wy0, CELL - W - 0.01, 1.7, wy1, CELL + 0.01, GLASS)
 
 
+## Furniture for one room. Coordinates are inside the room, with a margin from the walls.
 func _furnish(st: SurfaceTool, r: Array, base: float) -> void:
 	var y := base + SLAB + 0.02
-	var x0: float = r[0] + 0.12
-	var z0: float = r[1] + 0.12
-	var x1: float = r[2] - 0.12
-	var z1: float = r[3] - 0.12
-	var cx := (x0 + x1) * 0.5
-	var cz := (z0 + z1) * 0.5
+	var m := 0.14
+	var x0: float = r[0] + m
+	var z0: float = r[1] + m
+	var x1: float = r[2] - m
+	var z1: float = r[3] - m
+	if x1 - x0 < 0.4 or z1 - z0 < 0.4:
+		return
 	var kind: String = r[4]
 	match kind:
 		"bed":
-			var blanket: Color = FURN[_rng.randi() % FURN.size()]
-			var bw := minf(0.55, x1 - x0)
-			_fur(st, x0, z0, x0 + bw, z0 + 0.8, y, 0.2, WOOD)
-			_fur(st, x0 + 0.03, z0 + 0.18, x0 + bw - 0.03, z0 + 0.8, y, 0.26, blanket)
-			_fur(st, x0 + 0.08, z0 + 0.02, x0 + bw - 0.08, z0 + 0.16, y, 0.3, WHITE)
-			_fur(st, x1 - 0.3, z0, x1, z0 + 0.22, y, 0.6, WOOD_DARK)
+			_bedroom(st, x0, z0, x1, z1, y)
 		"bath":
-			_fur(st, x0, z0, x1, z0 + 0.4, y, 0.3, WHITE)
-			_fur(st, x0 + 0.06, z0 + 0.06, x1 - 0.06, z0 + 0.34, y, 0.32, WATER)
-			_fur(st, x1 - 0.2, z1 - 0.24, x1, z1, y, 0.35, WHITE)
-			_fur(st, x0, z1 - 0.2, x0 + 0.2, z1, y, 0.45, WHITE)
-			_fur(st, x0 + 0.04, z1 - 0.16, x0 + 0.16, z1 - 0.04, y, 0.47, WATER)
+			_bathroom(st, x0, z0, x1, z1, y)
 		"kitchen":
-			_fur(st, x0, z0, x1, z0 + 0.24, y, 0.5, STEEL)
-			_fur(st, x0 + 0.05, z0 + 0.04, x0 + 0.2, z0 + 0.2, y, 0.53, BLACK)
-			_fur(st, x1 - 0.22, z0 + 0.3, x1, z0 + 0.52, y, 0.75, WHITE)
-			_fur(st, x0 + 0.08, z1 - 0.3, x0 + 0.36, z1 - 0.04, y, 0.3, WOOD_LIGHT)
+			_kitchen(st, x0, z0, x1, z1, y)
 		"living":
-			_fur(st, cx - 0.3, cz - 0.25, cx + 0.3, cz + 0.25, y, 0.02, FURN[_rng.randi() % FURN.size()].lightened(0.3))
-			var sofa: Color = FURN[_rng.randi() % FURN.size()]
-			_fur(st, x0, z0, x0 + 0.6, z0 + 0.3, y, 0.3, sofa)
-			_fur(st, x0 + 0.04, z0 + 0.04, x0 + 0.56, z0 + 0.26, y, 0.4, sofa.lightened(0.2))
-			_fur(st, x1 - 0.06, cz - 0.3, x1, cz + 0.3, y, 0.5, BLACK)
-			_fur(st, cx - 0.16, cz - 0.1, cx + 0.16, cz + 0.1, y, 0.12, WOOD)
+			_living(st, x0, z0, x1, z1, y)
 		"study":
-			_fur(st, x0, z0, x0 + 0.5, z0 + 0.24, y, 0.4, WOOD)
-			_fur(st, x1 - 0.22, z0, x1, z0 + 0.5, y, 0.75, WOOD_DARK)
-			_fur(st, cx - 0.08, cz + 0.1, cx + 0.08, cz + 0.26, y, 0.3, FURN[_rng.randi() % FURN.size()])
-	if (kind == "living" or kind == "bed") and _rng.randf() < 0.6:
-		_fur(st, x1 - 0.18, z1 - 0.18, x1 - 0.02, z1 - 0.02, y, 0.14, POT)
-		_fur(st, x1 - 0.24, z1 - 0.24, x1, z1, y + 0.1, 0.3, GREEN)
+			_study(st, x0, z0, x1, z1, y)
+	# Potted plant in a corner of most rooms, for life.
+	if kind != "bath" and _rng.randf() < 0.55:
+		_fur(st, x1 - 0.2, z1 - 0.2, x1, z1, y, 0.16, POT)
+		_fur(st, x1 - 0.26, z1 - 0.26, x1 - 0.02, z1 - 0.02, y + 0.14, 0.3, GREEN)
+
+
+func _bedroom(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float) -> void:
+	var w := x1 - x0
+	var d := z1 - z0
+	var bw := minf(0.62, w * 0.6)
+	var bd := minf(0.9, d * 0.6)
+	var cx := x0 + bw * 0.5
+	_fur(st, x0, z0, x0 + bw, z0 + 0.12, y, 0.55, WOOD_DARK)                 # headboard
+	_fur(st, x0, z0 + 0.12, x0 + bw, z0 + bd, y, 0.22, WOOD)                 # frame
+	_fur(st, x0 + 0.04, z0 + 0.14, x0 + bw - 0.04, z0 + bd - 0.02, y + 0.22, 0.12, WHITE)  # mattress
+	_fur(st, x0 + 0.04, z0 + bd * 0.45, x0 + bw - 0.04, z0 + bd - 0.02, y + 0.33, 0.08, FURN[_rng.randi() % FURN.size()])  # blanket
+	_fur(st, x0 + 0.08, z0 + 0.16, x0 + bw - 0.08, z0 + 0.36, y + 0.34, 0.07, WHITE)  # pillow
+	if x1 - (x0 + bw) > 0.3:
+		_fur(st, x0 + bw + 0.04, z0, x0 + bw + 0.3, z0 + 0.3, y, 0.36, WOOD)  # nightstand
+		_fur(st, x0 + bw + 0.1, z0 + 0.08, x0 + bw + 0.24, z0 + 0.22, y + 0.36, 0.08, GLASS)  # lamp shade
+	if d > 1.3:
+		_fur(st, x1 - 0.58, z1 - 0.26, x1, z1, y, 0.9, WOOD_DARK)   # wardrobe
+		_fur(st, x1 - 0.54, z1 - 0.22, x1 - 0.31, z1 - 0.02, y + 0.05, 0.8, WOOD)
+		_fur(st, x1 - 0.27, z1 - 0.22, x1 - 0.04, z1 - 0.02, y + 0.05, 0.8, WOOD)
+	if w > 1.2 and d > 1.0:
+		_fur(st, cx + 0.5, z0 + 0.7, cx + 0.5 + 0.7, z0 + 0.9, y, 0.02, CARPETS[_rng.randi() % CARPETS.size()].lightened(0.1))  # rug
+	if _rng.randf() < 0.5:
+		_fur(st, x0 + bw + 0.4, z1 - 0.28, x0 + bw + 0.7, z1 - 0.06, y, 0.5, WOOD_LIGHT)  # desk
+		_fur(st, x0 + bw + 0.45, z1 - 0.44, x0 + bw + 0.65, z1 - 0.3, y + 0.5, 0.28, BLACK)  # monitor
+
+
+func _bathroom(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float) -> void:
+	var w := x1 - x0
+	var d := z1 - z0
+	# Tub along the north wall with water inside.
+	_fur(st, x0, z0, minf(x1, x0 + w * 0.8), z0 + 0.4, y, 0.35, WHITE)
+	_fur(st, x0 + 0.05, z0 + 0.05, minf(x1, x0 + w * 0.8) - 0.05, z0 + 0.35, y, 0.38, WATER)
+	# Toilet and sink on the east side.
+	_fur(st, x1 - 0.26, z0 + 0.1, x1 - 0.02, z0 + 0.42, y, 0.22, WHITE)
+	_fur(st, x1 - 0.22, z0 + 0.46, x1 - 0.04, z0 + 0.6, y, 0.5, WHITE)
+	_fur(st, x1 - 0.3, z1 - 0.3, x1, z1, y, 0.7, STEEL)    # sink cabinet
+	_fur(st, x1 - 0.28, z1 - 0.28, x1 - 0.02, z1 - 0.02, y + 0.7, 0.05, WHITE)
+	# A towel rail on the back wall.
+	_fur(st, x0, z1 - 0.06, x0 + 0.4, z1, y + 0.6, 0.05, GLASS)
+
+
+func _kitchen(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float) -> void:
+	var w := x1 - x0
+	var d := z1 - z0
+	# Counter along the north wall, with a sink and a stove top.
+	_fur(st, x0, z0, x1 - 0.5, z0 + 0.42, y, 0.5, WOOD_LIGHT)
+	_fur(st, x0, z0, x1 - 0.5, z0 + 0.46, y + 0.5, 0.05, STEEL)
+	_fur(st, x0 + 0.1, z0 + 0.1, x0 + 0.42, z0 + 0.34, y + 0.55, 0.02, BLACK)     # sink
+	_fur(st, x0 + 0.6, z0 + 0.1, x0 + 0.95, z0 + 0.34, y + 0.55, 0.03, BLACK)     # stove
+	# Fridge in the north-east corner, tall and white with a dark door line.
+	_fur(st, x1 - 0.5, z0, x1, z0 + 0.5, y, 1.25, WHITE)
+	_fur(st, x1 - 0.5, z0 + 0.46, x1, z0 + 0.5, y + 0.8, 0.02, BLACK)
+	# Wall cupboards above the counter (visible from above in the cutaway).
+	_fur(st, x0, z0, x1 - 0.5, z0 + 0.22, y + 1.0, 0.1, WOOD)
+	# Dining table and chairs in the middle when there is room.
+	if w > 1.4 and d > 1.4:
+		var tx := (x0 + x1) * 0.5
+		var tz := (z0 + z1) * 0.5 + 0.2
+		_fur(st, tx - 0.35, tz - 0.25, tx + 0.35, tz + 0.25, y, 0.45, WOOD)
+		_fur(st, tx - 0.22, tz - 0.14, tx - 0.02, tz + 0.14, y, 0.5, FURN[_rng.randi() % FURN.size()])
+		_fur(st, tx - 0.5, tz - 0.12, tx - 0.4, tz + 0.12, y, 0.4, WOOD_DARK)
+		_fur(st, tx + 0.4, tz - 0.12, tx + 0.5, tz + 0.12, y, 0.4, WOOD_DARK)
+		_fur(st, tx - 0.12, tz - 0.4, tx + 0.12, tz - 0.3, y, 0.4, WOOD_DARK)
+
+
+func _living(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float) -> void:
+	var w := x1 - x0
+	var d := z1 - z0
+	var cx := (x0 + x1) * 0.5
+	var cz := (z0 + z1) * 0.5
+	var sofa: Color = FURN[_rng.randi() % FURN.size()]
+	var sw := minf(1.1, w * 0.7)
+	# Sofa against the south wall, facing north to a coffee table and the TV.
+	_fur(st, cx - sw * 0.5, z1 - 0.34, cx + sw * 0.5, z1, y, 0.3, sofa)
+	_fur(st, cx - sw * 0.5, z1 - 0.5, cx + sw * 0.5, z1 - 0.3, y, 0.5, sofa.lightened(0.15))
+	_fur(st, cx - sw * 0.5 + 0.04, z1 - 0.46, cx + sw * 0.5 - 0.04, z1 - 0.34, y + 0.3, 0.08, sofa.lightened(0.35))
+	# Coffee table.
+	_fur(st, cx - 0.3, cz - 0.1, cx + 0.3, cz + 0.12, y, 0.16, WOOD)
+	_fur(st, cx - 0.12, cz - 0.04, cx + 0.12, cz + 0.06, y + 0.16, 0.06, WHITE)     # cup and plate
+	# TV unit on the north wall.
+	_fur(st, cx - 0.5, z0, cx + 0.5, z0 + 0.3, y, 0.28, WOOD_DARK)
+	_fur(st, cx - 0.42, z0 + 0.06, cx + 0.42, z0 + 0.1, y + 0.28, 0.62, BLACK)     # TV
+	_fur(st, cx - 0.4, z0 + 0.11, cx + 0.4, z0 + 0.12, y + 0.34, 0.5, Color(0.25, 0.45, 0.7))  # screen glow
+	# Bookshelf on the west wall, books in colour.
+	if w > 1.2:
+		_fur(st, x0, z0 + 0.1, x0 + 0.3, z0 + 1.0, y, 1.2, WOOD_DARK)
+		for i in 4:
+			_fur(st, x0 + 0.04, z0 + 0.16 + i * 0.22, x0 + 0.26, z0 + 0.16 + i * 0.22 + 0.16, y + 0.3 + 0.0, 0.1, FURN[(i + 2) % FURN.size()])
+	# Floor lamp in the east corner.
+	_fur(st, x1 - 0.12, z0 + 0.1, x1 - 0.04, z0 + 0.18, y, 1.0, STEEL)
+	_fur(st, x1 - 0.2, z0 + 0.02, x1 - 0.0, z0 + 0.2, y + 0.9, 0.16, Color(1.0, 0.92, 0.6))
+	# Rug under the coffee table.
+	_fur(st, cx - 0.6, cz - 0.4, cx + 0.6, cz + 0.4, y, 0.015, CARPETS[_rng.randi() % CARPETS.size()].lightened(0.15))
+
+
+func _study(st: SurfaceTool, x0: float, z0: float, x1: float, z1: float, y: float) -> void:
+	var w := x1 - x0
+	# Desk with a monitor against the north wall, chair in front.
+	var dx := x0 + minf(0.9, w * 0.7)
+	_fur(st, x0, z0, dx, z0 + 0.4, y, 0.72, WOOD)
+	_fur(st, x0 + 0.2, z0 + 0.05, x0 + 0.5, z0 + 0.3, y + 0.72, 0.36, BLACK)       # monitor
+	_fur(st, x0 + 0.22, z0 + 0.07, x0 + 0.48, z0 + 0.28, y + 0.76, 0.28, Color(0.35, 0.6, 0.8))
+	_fur(st, x0 + 0.1, z0 + 0.5, x0 + 0.42, z0 + 0.72, y, 0.44, WOOD_DARK)         # chair
+	# Bookcase along the east wall.
+	_fur(st, x1 - 0.3, z0 + 0.2, x1, z0 + 1.1, y, 1.3, WOOD_DARK)
+	for i in 4:
+		_fur(st, x1 - 0.26, z0 + 0.26 + i * 0.22, x1 - 0.04, z0 + 0.26 + i * 0.22 + 0.16, y + 0.3, 0.12, FURN[(i + 1) % FURN.size()])
 
 
 func _build_roof(st: SurfaceTool) -> void:
