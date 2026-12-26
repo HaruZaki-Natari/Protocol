@@ -1,6 +1,7 @@
 extends Control
-## Phone HUD. Touch buttons are real Button controls (always drawn, always tappable):
-## ATK (hold), ACT, BAG, MENU and quickbar 1-5. The stick and the status card are drawn here.
+## Phone HUD. Every touch button is DRAWN here from the live viewport size every frame,
+## so it always shows. A transparent Button sits on top of each one only to receive the touch.
+## Buttons: ATK (hold), ACT, BAG, MENU and quickbar 1-5. The stick and status card are drawn here too.
 
 const K := preload("res://scripts/ui_kit.gd")
 const LOC := preload("res://scripts/loc.gd")
@@ -8,116 +9,99 @@ const ITEMS := preload("res://scripts/items.gd")
 const STICK_R := 90.0
 
 var game = null
-var _atk: Button
-var _act: Button
-var _bag: Button
-var _menu: Button
-var _qb: Array = []
+## Each slot: key, text, col, fs, r (radius), c (centre, screen px), btn (Button), dim (bool)
+var _slots: Array = []
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	resized.connect(_layout)
 
-	_atk = _round("ATK", K.ACCENT, 170.0, 30)
-	_act = _round(LOC.t("act"), K.TEAL, 120.0, 24)
-	_bag = _round(LOC.t("bag"), K.BLUE, 84.0, 18)
-	_menu = _round("MENU", K.MUTED, 84.0, 16)
+	_slots.append(_slot("atk", "ATK", K.ACCENT, 85.0, 30))
+	_slots.append(_slot("act", "ACT", K.TEAL, 60.0, 24))
+	_slots.append(_slot("bag", "BAG", K.BLUE, 42.0, 18))
+	_slots.append(_slot("menu", "MENU", K.MUTED, 42.0, 16))
 	for i in 5:
-		_qb.append(_round(str(i + 1), K.PINK, 70.0, 15))
+		_slots.append(_slot("qb%d" % i, str(i + 1), K.PINK, 35.0, 15))
 
 	# ATK is held: pressed while the finger is down (game attacks while btn_touch >= 0).
-	_atk.button_down.connect(func() -> void:
+	var atk: Button = _slots[0]["btn"]
+	atk.button_down.connect(func() -> void:
 		if game != null:
 			game.btn_touch = 999)
-	_atk.button_up.connect(func() -> void:
+	atk.button_up.connect(func() -> void:
 		if game != null:
 			game.btn_touch = -1)
-	_act.pressed.connect(func() -> void:
+	(_slots[1]["btn"] as Button).pressed.connect(func() -> void:
 		if game != null:
 			game.act())
-	_bag.pressed.connect(func() -> void:
+	(_slots[2]["btn"] as Button).pressed.connect(func() -> void:
 		if game != null:
 			game._open_pause(2))
-	_menu.pressed.connect(func() -> void:
+	(_slots[3]["btn"] as Button).pressed.connect(func() -> void:
 		if game != null:
 			game._open_pause(0))
 	for i in 5:
 		var idx := i
-		_qb[i].pressed.connect(func() -> void:
+		(_slots[4 + i]["btn"] as Button).pressed.connect(func() -> void:
 			if game != null:
 				game.bag_use(20 + idx))
-	_layout()
+	_refresh()
 
 
-func _round(text: String, col: Color, d: float, fs: int) -> Button:
+func _slot(key: String, text: String, col: Color, r: float, fs: int) -> Dictionary:
 	var b := Button.new()
-	b.text = text
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(d, d)
-	b.size = Vector2(d, d)
-	b.add_theme_font_override("font", K.font())
-	b.add_theme_font_size_override("font_size", fs)
-	b.add_theme_color_override("font_color", Color.WHITE)
-	b.add_theme_color_override("font_pressed_color", Color.WHITE)
-	b.add_theme_stylebox_override("normal", _round_box(col, 0.6))
-	b.add_theme_stylebox_override("hover", _round_box(col, 0.7))
-	b.add_theme_stylebox_override("pressed", _round_box(col.lightened(0.25), 0.95))
-	b.add_theme_stylebox_override("focus", _round_box(col, 0.6))
+	b.text = ""
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "focus", "disabled"]:
+		b.add_theme_stylebox_override(st, empty)
+	b.size = Vector2(r * 2.0, r * 2.0)
 	add_child(b)
-	return b
+	return {"key": key, "text": text, "col": col, "r": r, "fs": fs, "c": Vector2.ZERO, "btn": b, "dim": false}
 
 
-func _round_box(col: Color, alpha: float) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(col.r, col.g, col.b, alpha)
-	sb.set_corner_radius_all(200)
-	sb.set_border_width_all(4)
-	sb.border_color = Color(1, 1, 1, 0.75)
-	sb.shadow_color = Color(0, 0, 0, 0.45)
-	sb.shadow_size = 6
-	return sb
-
-
-func _layout() -> void:
+## Recompute every button position from the viewport. Runs every frame, so nothing depends on resize signals.
+func _refresh() -> void:
+	var vp := get_viewport_rect().size
+	if size != vp:
+		size = vp
 	if game == null:
 		return
-	var s := size
-	_place(_atk, game.atk_pos(s))
-	_place(_act, game.act_pos(s))
-	_place(_bag, game.bag_pos(s))
-	_place(_menu, game.menu_pos(s))
+	var centres: Array = [game.atk_pos(vp), game.act_pos(vp), game.bag_pos(vp), game.menu_pos(vp)]
 	for i in 5:
-		_place(_qb[i], game.qb_pos(i, s))
+		centres.append(game.qb_pos(i, vp))
+	for i in _slots.size():
+		var s: Dictionary = _slots[i]
+		s["c"] = centres[i]
+		var b: Button = s["btn"]
+		var r := float(s["r"])
+		b.position = (s["c"] as Vector2) - Vector2(r, r)
+		b.size = Vector2(r * 2.0, r * 2.0)
+	# Quickbar labels show the item abbreviation and count.
+	if game.inv.size() >= 25:
+		for i in 5:
+			var st = game.inv[20 + i]
+			var label := str(i + 1)
+			if st != null:
+				var d: Dictionary = ITEMS.get_item(str(st["id"]))
+				label = "%s\n%d" % [str(d.get("abbr", "?")), int(st["n"])]
+			_slots[4 + i]["text"] = label
+	_slots[1]["dim"] = game.act_label() == ""
 
 
-func _place(b: Button, centre: Vector2) -> void:
-	b.position = centre - b.size * 0.5
+func _process(_delta: float) -> void:
+	_refresh()
+	queue_redraw()
 
 
 ## True when a touch at p lands on one of the buttons (so the stick must ignore it).
 func hit(p: Vector2) -> bool:
-	var all: Array = [_atk, _act, _bag, _menu]
-	all.append_array(_qb)
-	for b in all:
-		if b != null and b.get_global_rect().has_point(p):
+	for s in _slots:
+		var c: Vector2 = s["c"]
+		if p.distance_to(c) <= float(s["r"]) + 10.0:
 			return true
 	return false
-
-
-func _process(_delta: float) -> void:
-	if game != null:
-		_act.modulate.a = 1.0 if game.act_label() != "" else 0.45
-		if game.inv.size() >= 25:
-			for i in 5:
-				var st = game.inv[20 + i]
-				if st == null:
-					_qb[i].text = str(i + 1)
-				else:
-					var d: Dictionary = ITEMS.get_item(str(st["id"]))
-					_qb[i].text = "%s\n%d" % [str(d.get("abbr", "?")), int(st["n"])]
-	queue_redraw()
 
 
 func _draw() -> void:
@@ -133,12 +117,27 @@ func _draw() -> void:
 	draw_arc(base, STICK_R, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0)
 	draw_circle(base + game.stick * 60.0, 38.0, Color(1, 1, 1, 0.42))
 
+	# Touch buttons: solid discs with a white rim and a label.
+	for sl in _slots:
+		var c: Vector2 = sl["c"]
+		var r := float(sl["r"])
+		var col: Color = sl["col"]
+		var a: float = 0.38 if bool(sl["dim"]) else 0.82
+		draw_circle(c + Vector2(0, 4), r, Color(0, 0, 0, 0.35))
+		draw_circle(c, r, Color(col.r, col.g, col.b, a))
+		draw_arc(c, r, 0.0, TAU, 40, Color(1, 1, 1, 0.85), 4.0)
+		var lines: PackedStringArray = str(sl["text"]).split("\n")
+		var fs := int(sl["fs"])
+		var y0 := c.y + fs * 0.35 - (lines.size() - 1) * fs * 0.6
+		for li in lines.size():
+			draw_string(font, Vector2(c.x - r, y0 + li * fs * 1.2), lines[li], HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color.WHITE)
+
 	# Status card
 	draw_rect(Rect2(16, 16, 340, 104), Color(0, 0, 0, 0.42))
 	var hp_max := int(game.hp_max)
 	for i in mini(hp_max, 12):
-		var col := Color("#ff4d6d") if i < int(game.hp) else Color(1, 1, 1, 0.18)
-		draw_rect(Rect2(32 + i * 24, 30, 18, 18), col)
+		var hc := Color("#ff4d6d") if i < int(game.hp) else Color(1, 1, 1, 0.18)
+		draw_rect(Rect2(32 + i * 24, 30, 18, 18), hc)
 	var cls: Dictionary = game.cls
 	var nm := LOC.pair(str(cls["name"]), str(cls["name_th"]))
 	draw_string(font, Vector2(32, 84), nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)

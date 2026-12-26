@@ -192,8 +192,12 @@ func _house(ox: int, oy: int, h: int) -> void:
 		for x in range(x0 + 1, x0 + w - 1):
 			kinds[idx(x, y)] = K_FLOOR_LIVING
 
-	# Front door on the bottom wall, at a random spot along it.
-	_door(x0 + 2 + hash2(ox + 61, oy + 67) % (w - 4), y0 + hh - 1)
+	# Entrances: a main door on a random side (0 left, 1 right, 2 top, 3 bottom) and a second door
+	# on a different side, so each house can be entered from more than one direction.
+	var main_side := hash2(ox + 61, oy + 67) % 4
+	_door_on_side(main_side, x0, y0, w, hh, hash2(ox + 61, oy + 67))
+	var second_side := (main_side + 1 + hash2(ox + 91, oy + 97) % 3) % 4
+	_door_on_side(second_side, x0, y0, w, hh, hash2(ox + 101, oy + 103))
 
 	# Split the largest room until we have 3-5 rooms. Each split is a wall with one door.
 	var leaves: Array = [[x0 + 1, y0 + 1, w - 2, hh - 2]]
@@ -336,6 +340,18 @@ func _room(x0: int, x1: int, y0: int, y1: int, kind: int) -> void:
 	for y in range(y0, y1 + 1):
 		for x in range(x0, x1 + 1):
 			kinds[idx(x, y)] = kind
+
+
+func _door_on_side(side: int, x0: int, y0: int, w: int, hh: int, t: int) -> void:
+	match side:
+		0:
+			_door(x0, y0 + 2 + t % (hh - 4))
+		1:
+			_door(x0 + w - 1, y0 + 2 + t % (hh - 4))
+		2:
+			_door(x0 + 2 + t % (w - 4), y0)
+		_:
+			_door(x0 + 2 + t % (w - 4), y0 + hh - 1)
 
 
 func _door(x: int, y: int) -> void:

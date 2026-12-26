@@ -1052,39 +1052,12 @@ func _draw_hero() -> void:
 	var bob := -2.0 if (moving and int(walk_t) % 2 == 1) else 0.0
 	var flip := face.x < -0.2
 	var top := hc + Vector2(-10.0, -24.0 + bob)
-	# Walk swing: -1..1 while moving, 0 when standing still.
-	var sw := sin(walk_t) if moving else 0.0
 
-	# Body: the sprite rows 0-9 except the arm columns (drawn below so they can swing) and the legs.
+	# Same sprite as before: every row, bobbing up while walking (no limb animation).
 	for y in SPRITE.size():
 		var row: String = SPRITE[y]
-		if y >= 10:
-			continue
 		for x in row.length():
-			if y >= 6 and y <= 8 and (x == 0 or x == 9):
-				continue
-			var ch := row.substr(x, 1)
-			_cell(top, x, y, ch, flip)
-
-	# Legs: each foot steps forward (one column over) on its swing and lifts; width stays the same.
-	for leg in 2:
-		var base_x := 2 if leg == 0 else 6
-		var fwd := (sw > 0.0) if leg == 0 else (sw < 0.0)
-		var lx := base_x + (1 if fwd else 0)
-		var lift := 1 if (fwd and absf(sw) > 0.5) else 0
-		_cell(top, lx, 10, "p", flip)
-		_cell(top, lx + 1, 10, "p", flip)
-		_cell(top, lx, 11 - lift, "w", flip)
-		_cell(top, lx + 1, 11 - lift, "w", flip)
-
-	# Arms: sleeve and hand swing one column inward on the forward swing, opposite for each arm.
-	for arm in 2:
-		var inward := (sw > 0.0) if arm == 0 else (sw < 0.0)
-		var ax := 0 if arm == 0 else 9
-		ax += (1 if inward else 0) if arm == 0 else (-1 if inward else 0)
-		_cell(top, ax, 6, "b", flip)
-		_cell(top, ax, 7, "b", flip)
-		_cell(top, ax, 8, "s", flip)
+			_cell(top, x, y, row.substr(x, 1), flip)
 
 	if slash_t > 0.0:
 		var a := face.angle()
