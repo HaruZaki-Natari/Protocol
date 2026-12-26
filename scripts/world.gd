@@ -28,6 +28,7 @@ const CAR_SCRIPT := preload("res://scripts/car.gd")
 const HOUSE_SCRIPT := preload("res://scripts/house.gd")
 const BANK_SCRIPT := preload("res://scripts/bank.gd")
 const CHARACTER_SCRIPT := preload("res://scripts/character_menu.gd")
+const SHOP_MENU_SCRIPT := preload("res://scripts/shop_menu.gd")
 const SKILLS := preload("res://scripts/skills.gd")
 const MUTATIONS := preload("res://scripts/mutations.gd")
 const CLINIC_SCRIPT := preload("res://scripts/clinic.gd")
@@ -37,6 +38,7 @@ var skill_points := 0
 var skill_levels := {}
 var _char = null
 var _clinic = null
+var _shop_menu = null
 var mutation_id := ""
 var evolved := false
 var money := 0
@@ -214,6 +216,9 @@ func _ready() -> void:
 	_char = CHARACTER_SCRIPT.new()
 	_char.world = self
 	add_child(_char)
+	_shop_menu = SHOP_MENU_SCRIPT.new()
+	_shop_menu.world = self
+	add_child(_shop_menu)
 	_clinic = CLINIC_SCRIPT.new()
 	_clinic.world = self
 	_clinic.position = Vector3(9.0, 0.0, 3.0)
@@ -243,6 +248,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if player == null:
 		return
+	if in_run() and not shop_open() and not character_open() and Input.is_action_just_pressed("btn_y") and player.in_vehicle == null:
+		var s := _shop_in_reach()
+		if not s.is_empty() and context_action() == "shop":
+			open_shop(s)
 	var pc := _chunk_of(player.global_position)
 	for dy in range(-LOAD_R, LOAD_R + 1):
 		for dx in range(-LOAD_R, LOAD_R + 1):
@@ -370,6 +379,42 @@ func buy_evolve() -> bool:
 	return true
 
 
+## The shop whose door is in reach, or null.
+func _shop_in_reach() -> Dictionary:
+	for s in shops:
+		if (s["pos"] as Vector3).distance_to(player.global_position) < 3.2:
+			return s
+	return {}
+
+
+## Shop: open the window of the shop next to the hero. Called on Y.
+func open_shop(info: Dictionary) -> void:
+	_pause.visible = false
+	_pause._open = false
+	_shop_menu.open(info)
+
+
+func shop_open() -> bool:
+	return _shop_menu != null and _shop_menu.visible
+
+
+## Shop: buy good i of this shop. Cash is taken, then the effect is applied to the hero.
+func buy_good(info: Dictionary, i: int) -> bool:
+	var goods: Array = ShopGoods.for_type(int(info["type"]))
+	var g: Dictionary = goods[i]
+	if money < int(g["price"]) or player == null:
+		return false
+	money -= int(g["price"])
+	if g["kind"] == "heal":
+		player.hp = mini(player.max_hp_v, player.hp + int(g["value"]))
+	else:
+		player.add_buff(str(g["kind"]), float(g["value"]), float(g["secs"]))
+	var ui_node := get_tree().get_first_node_in_group("ui")
+	if ui_node:
+		ui_node.show_message("%s: %s" % [g["name"], g["desc"]])
+	return true
+
+
 func open_clinic() -> void:
 	_pause.visible = false
 	_pause._open = false
@@ -391,6 +436,8 @@ func context_action() -> String:
 		return "car"
 	if _clinic != null and _clinic.global_position.distance_to(player.global_position) < 2.8:
 		return "doctor"
+	if player.in_vehicle == null and _shop_in_reach() != null:
+		return "shop"
 	if missions != null:
 		for g in missions.givers:
 			if g["node"].global_position.distance_to(player.global_position) < 2.8:

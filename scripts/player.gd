@@ -38,6 +38,7 @@ var _world = null
 var _touch = null
 var _anim := 0.0
 var _base := {}
+var _buffs := {}   # kind -> {"mult": float, "t": seconds left}, from shop goods
 
 
 func _ready() -> void:
@@ -104,14 +105,39 @@ func apply_mods(m: Dictionary) -> void:
 	var old_max := max_hp_v
 	max_hp_v = int(_base["hp"]) + int(m["hp"])
 	hp = clampi(hp + (max_hp_v - old_max), 1, max_hp_v)
-	_speed_mult = float(_base["speed"]) * (1.0 + float(m["speed"]))
-	_fire_cd_base = float(_base["fire_cd"]) * (1.0 - float(m["fire_cd"]))
+	_speed_mult = float(_base["speed"]) * (1.0 + float(m["speed"])) * _buff_mult("speed")
+	_fire_cd_base = float(_base["fire_cd"]) * (1.0 - float(m["fire_cd"])) * _buff_mult("fire")
 	_fire_dmg = int(_base["fire_dmg"]) + int(m["fire_dmg"])
 	_melee_dmg = int(_base["melee"]) + int(m["melee"])
 	_dash_cd_base = float(_base["dash_cd"]) * (1.0 - float(m["dash"]))
 
 
+## Shop goods: a timed multiplier on speed or fire rate. A new buy of the same kind replaces the old one.
+func add_buff(kind: String, mult: float, secs: float) -> void:
+	_buffs[kind] = {"mult": mult, "t": secs}
+	if _world != null:
+		_world._apply_mods()
+
+
+func _buff_mult(kind: String) -> float:
+	return float(_buffs[kind]["mult"]) if _buffs.has(kind) else 1.0
+
+
+func _tick_buffs(delta: float) -> void:
+	if _buffs.is_empty():
+		return
+	var ended := false
+	for kind in _buffs.keys():
+		_buffs[kind]["t"] = float(_buffs[kind]["t"]) - delta
+		if float(_buffs[kind]["t"]) <= 0.0:
+			_buffs.erase(kind)
+			ended = true
+	if ended and _world != null:
+		_world._apply_mods()
+
+
 func reset_for_new_run() -> void:
+	_buffs.clear()
 	hp = max_hp_v
 	_inv_t = 0.0
 	_knock = Vector3.ZERO
@@ -140,6 +166,7 @@ func hurt(amount: int, from: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	if not active:
 		return
+	_tick_buffs(delta)
 	_tick(delta)
 	if Input.is_action_just_pressed("btn_y"):
 		_toggle_vehicle()
