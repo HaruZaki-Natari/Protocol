@@ -34,10 +34,17 @@ func _ready() -> void:
 	_hearts.add_theme_constant_override("separation", 6)
 	add_child(_hearts)
 
+	var hud_box := StyleBoxFlat.new()
+	hud_box.bg_color = Color(0.04, 0.05, 0.08, 0.5)
+	hud_box.set_corner_radius_all(12)
+	hud_box.set_content_margin_all(12)
+	var hud_panel := PanelContainer.new()
+	hud_panel.position = Vector2(10.0, 44.0)
+	hud_panel.add_theme_stylebox_override("panel", hud_box)
+	add_child(hud_panel)
 	var stats := VBoxContainer.new()
-	stats.position = Vector2(16.0, 50.0)
 	stats.add_theme_constant_override("separation", 4)
-	add_child(stats)
+	hud_panel.add_child(stats)
 	_kills = _label(20, Color.WHITE)
 	stats.add_child(_kills)
 	_money = _label(20, Color(0.6, 1.0, 0.6))
@@ -58,6 +65,7 @@ func _ready() -> void:
 	bar.add_child(_rep_fill)
 
 	_mission = PanelContainer.new()
+	_mission.add_theme_stylebox_override("panel", UIStyle.panel_box(12))
 	_mission.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_mission.offset_left = -360.0
 	_mission.offset_right = -16.0

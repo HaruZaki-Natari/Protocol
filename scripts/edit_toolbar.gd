@@ -7,6 +7,9 @@ var world = null
 var touch = null
 
 var _msg: Label
+var _theme_btn: Button
+var _opacity_btn: Button
+var _preset_i := 0
 
 
 func _ready() -> void:
@@ -39,6 +42,41 @@ func _ready() -> void:
 	row.add_child(_btn("RESET", _reset))
 	row.add_child(_btn("DONE", _done))
 
+	var look := HBoxContainer.new()
+	look.add_theme_constant_override("separation", 10)
+	v.add_child(look)
+	_theme_btn = _btn("", _cycle_theme)
+	look.add_child(_theme_btn)
+	_opacity_btn = _btn("", _cycle_opacity)
+	look.add_child(_opacity_btn)
+	look.add_child(_btn("PRESET", _next_preset))
+	_refresh_look()
+
+
+func _cycle_theme() -> void:
+	TouchLayout.cycle_theme()
+	_refresh_look()
+
+
+func _cycle_opacity() -> void:
+	TouchLayout.cycle_opacity()
+	_refresh_look()
+
+
+func _next_preset() -> void:
+	var names := TouchLayout.preset_names()
+	_preset_i = (_preset_i + 1) % names.size()
+	TouchLayout.apply_preset(str(names[_preset_i]))
+	_msg.text = "Preset: %s" % str(names[_preset_i]).capitalize()
+	_refresh_look()
+
+
+func _refresh_look() -> void:
+	_theme_btn.text = "COLOUR: %s" % TouchLayout.theme.capitalize()
+	_opacity_btn.text = "OPACITY %d%%" % roundi(TouchLayout.opacity * 100.0)
+	if touch:
+		touch.queue_redraw()
+
 
 func show_for(t: Node) -> void:
 	touch = t
@@ -56,8 +94,7 @@ func _resize(delta: float) -> void:
 
 func _reset() -> void:
 	TouchLayout.reset()
-	if touch:
-		touch.queue_redraw()
+	_refresh_look()
 	_msg.text = "Layout reset to default."
 
 

@@ -27,6 +27,16 @@ const CONTEXT_LABELS := {"car": "ENTER", "exit": "EXIT", "talk": "TALK", "vault"
 const BLUEPRINT := Color(0.55, 0.85, 1.0)      # outline colour, blueprint style
 const BLUEPRINT_DIM := Color(0.55, 0.85, 1.0, 0.35)
 
+
+## Outline colour and its dimmed version, from the theme chosen in Edit buttons.
+func _line() -> Color:
+	return TouchLayout.theme_color()
+
+
+func _dim() -> Color:
+	var c := TouchLayout.theme_color()
+	return Color(c.r, c.g, c.b, 0.35)
+
 var stick := Vector2.ZERO
 var aim := Vector2.ZERO            # right stick, x right, y up, length 0..1
 
@@ -102,6 +112,7 @@ func aim_dragging() -> bool:
 
 
 func _process(_delta: float) -> void:
+	modulate.a = TouchLayout.opacity
 	if _world == null or not is_instance_valid(_world):
 		_world = get_tree().get_first_node_in_group("world")
 	var ctx := ""
@@ -267,26 +278,26 @@ func _draw() -> void:
 	# Left stick: thin blueprint ring with a knob.
 	var c := _center("stick")
 	var ss := TouchLayout.scale_of("stick")
-	draw_arc(c, STICK_RADIUS * ss, 0.0, TAU, 48, BLUEPRINT_DIM, 2.0)
+	draw_arc(c, STICK_RADIUS * ss, 0.0, TAU, 48, _dim(), 2.0)
 	var knob_alpha := 0.5 if _owned.values().has("stick") else 0.3
 	var car = _driven_car()
 	if car != null and GameSettings.get_val("drive_wheel"):
 		# In a car with wheel steering: the ring becomes a steering wheel that turns with the stick.
 		var ang: float = car.wheel_angle * 0.9
-		draw_arc(c, STICK_RADIUS * ss * 0.92, 0.0, TAU, 48, BLUEPRINT, 6.0)
+		draw_arc(c, STICK_RADIUS * ss * 0.92, 0.0, TAU, 48, _line(), 6.0)
 		for i in 3:
 			var sp := -ang + TAU * float(i) / 3.0 + PI * 0.5
-			draw_line(c, c + Vector2(cos(sp), -sin(sp)) * STICK_RADIUS * ss * 0.9, BLUEPRINT, 4.0)
-		draw_circle(c, STICK_RADIUS * ss * 0.16, BLUEPRINT)
+			draw_line(c, c + Vector2(cos(sp), -sin(sp)) * STICK_RADIUS * ss * 0.9, _line(), 4.0)
+		draw_circle(c, STICK_RADIUS * ss * 0.16, _line())
 		knob_alpha = 0.0
 	var knob_pos := c + Vector2(stick.x, -stick.y) * (STICK_RADIUS - KNOB_RADIUS) * ss
-	draw_circle(knob_pos, KNOB_RADIUS * ss, Color(BLUEPRINT.r, BLUEPRINT.g, BLUEPRINT.b, knob_alpha))
+	draw_circle(knob_pos, KNOB_RADIUS * ss, Color(_line().r, _line().g, _line().b, knob_alpha))
 
 	# Right aim stick, with the trajectory line while it is being dragged.
 	var a := _center("aim")
 	var as_ := TouchLayout.scale_of("aim")
-	draw_arc(a, STICK_RADIUS * as_, 0.0, TAU, 48, BLUEPRINT, 2.5)
-	draw_arc(a, STICK_RADIUS * as_ * 0.5, 0.0, TAU, 32, BLUEPRINT_DIM, 1.5)
+	draw_arc(a, STICK_RADIUS * as_, 0.0, TAU, 48, _line(), 2.5)
+	draw_arc(a, STICK_RADIUS * as_ * 0.5, 0.0, TAU, 32, _dim(), 1.5)
 	if aim_dragging() and aim.length() > 0.02:
 		# The trajectory starts at the hero on screen, so it reads as "this is where the shot goes".
 		var origin := _player_screen_pos()
@@ -305,7 +316,7 @@ func _draw() -> void:
 			draw_circle(origin + dir * len, 9.0, col)
 			draw_arc(origin + dir * len, 18.0, 0.0, TAU, 24, col, 2.5)
 	var aim_knob := a + Vector2(aim.x, -aim.y) * (STICK_RADIUS - KNOB_RADIUS) * as_
-	draw_circle(aim_knob, KNOB_RADIUS * as_, Color(BLUEPRINT.r, BLUEPRINT.g, BLUEPRINT.b, 0.45 if aim_dragging() else 0.25))
+	draw_circle(aim_knob, KNOB_RADIUS * as_, Color(_line().r, _line().g, _line().b, 0.45 if aim_dragging() else 0.25))
 	_text_center(a + Vector2(0.0, -STICK_RADIUS * as_ - 16.0), "AIM", 18)
 
 	# Face buttons: blueprint circles with a label. Y is hidden unless there is something to do.
@@ -318,7 +329,7 @@ func _draw() -> void:
 		var fill: Color = BUTTON_COLORS[btn]
 		fill = fill.lightened(0.3) if pressed else fill
 		draw_circle(p, BTN_RADIUS * s, Color(fill.r, fill.g, fill.b, 0.7 if pressed else 0.35))
-		draw_arc(p, BTN_RADIUS * s, 0.0, TAU, 40, BLUEPRINT, 2.0)
+		draw_arc(p, BTN_RADIUS * s, 0.0, TAU, 40, _line(), 2.0)
 		var label: String = BUTTON_LABELS[btn]
 		if btn == "btn_y":
 			label = CONTEXT_LABELS[_context]
@@ -334,7 +345,7 @@ func _draw() -> void:
 		var half: Vector2 = PILL_SIZE[key] * s * 0.5
 		var rect := Rect2(_center(key) - half, half * 2.0)
 		draw_rect(rect, Color(0.05, 0.1, 0.14, 0.75 if pressed_pill else 0.5))
-		draw_rect(rect, BLUEPRINT, false, 2.0)
+		draw_rect(rect, _line(), false, 2.0)
 		_text_center(rect.get_center(), PILL_LABELS[key], int(20 * s))
 
 	if editing:

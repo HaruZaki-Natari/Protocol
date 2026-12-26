@@ -54,23 +54,47 @@ func _ready() -> void:
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(spacer)
 
-	_play = _menu_button("PLAY")
+	_play = UIStyle.button("PLAY", 30, Vector2(320.0, 66.0))
 	_play.pressed.connect(func() -> void: play_requested.emit())
 	left.add_child(_play)
-	var quit_btn := _menu_button("QUIT")
+	var opts_row := HBoxContainer.new()
+	opts_row.add_theme_constant_override("separation", 12)
+	left.add_child(opts_row)
+	var opts := UIStyle.button("OPTIONS", 22, Vector2(230.0, 54.0))
+	opts.pressed.connect(func() -> void: options_requested.emit())
+	opts_row.add_child(opts)
+	var quit_btn := UIStyle.button("QUIT", 22, Vector2(160.0, 54.0))
 	quit_btn.pressed.connect(func() -> void: get_tree().quit())
-	left.add_child(quit_btn)
+	opts_row.add_child(quit_btn)
 
 	_prompt = Label.new()
 	_prompt.text = "PRESS A OR ENTER TO START"
 	_prompt.add_theme_font_size_override("font_size", 16)
 	left.add_child(_prompt)
 
-	var opts := _menu_button("OPTIONS")
-	opts.pressed.connect(func() -> void: options_requested.emit())
-	left.add_child(opts)
-
 	_play.call_deferred("grab_focus")
+
+	_add_motes()
+
+	var ver := Label.new()
+	ver.text = "v%s" % preload("res://scripts/boot_check.gd").VERSION
+	ver.add_theme_font_size_override("font_size", 14)
+	ver.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75, 0.7))
+	ver.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	ver.offset_left = -160.0
+	ver.offset_top = -36.0
+	ver.offset_right = -20.0
+	ver.offset_bottom = -12.0
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(ver)
+
+	# Thin gold rule above the prompt, like a title card.
+	var rule := ColorRect.new()
+	rule.color = UIStyle.GOLD.darkened(0.2)
+	rule.custom_minimum_size = Vector2(320.0, 2.0)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(rule)
 
 
 var _arm := 0.0
@@ -137,12 +161,26 @@ func _reset_sweep(sweep: TextureRect) -> void:
 	sweep.position.x = -240.0
 
 
-func _menu_button(text: String) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(280.0, 54.0)
-	b.add_theme_font_size_override("font_size", 24)
-	return b
+## Slow gold motes drifting up over the key art. Few particles, so it costs little.
+func _add_motes() -> void:
+	var p := CPUParticles2D.new()
+	p.position = Vector2(640.0, 740.0)
+	p.amount = 28
+	p.lifetime = 7.0
+	p.preprocess = 7.0
+	p.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	p.emission_rect_extents = Vector2(760.0, 40.0)
+	p.direction = Vector2(0.2, -1.0)
+	p.spread = 12.0
+	p.gravity = Vector2.ZERO
+	p.initial_velocity_min = 14.0
+	p.initial_velocity_max = 34.0
+	p.scale_amount_min = 1.5
+	p.scale_amount_max = 3.0
+	p.color = Color(1.0, 0.82, 0.45, 0.55)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(p)
+	move_child(p, 1)
 
 
 # Additive blend for glows: CanvasItem has no blend_mode constant; it goes through a CanvasItemMaterial.
