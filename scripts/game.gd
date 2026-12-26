@@ -21,6 +21,8 @@ const HERO_SPEED := 170.0
 const SLIME_COUNT := 16
 const AUTOSAVE_EVERY := 60.0
 const STICK_RADIUS := 90.0
+const AIM_RADIUS := 90.0
+const AIM_DEADZONE := 0.25
 const INV_SIZE := 25
 const QUICK_START := 20
 const ROOF_FADE_A := 0.12
@@ -77,6 +79,10 @@ var kills := 0
 var stick := Vector2.ZERO
 var stick_touch := -1
 var stick_center := Vector2.ZERO
+## Right aim stick: drag to aim, release to fire. Under the deadzone a release cancels (no ammo spent).
+var aim_touch := -1
+var aim_center := Vector2.ZERO
+var aim_vec := Vector2.ZERO
 var btn_touch := -1
 var paused := false
 var msg := ""
@@ -464,21 +470,30 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
-			# Touches on a HUD button belong to that button, never to the stick.
+			# Touches on a HUD button belong to that button, never to a stick.
 			if hud != null and hud.hit(t.position):
 				return
-			if _in_stick_zone(t.position, vp) and stick_touch < 0:
-				stick_touch = t.index
-				stick_center = t.position
-				stick = Vector2.ZERO
+			if _in_stick_zone(t.position, vp):
+				if stick_touch < 0:
+					stick_touch = t.index
+					stick_center = t.position
+					stick = Vector2.ZERO
+			elif aim_touch < 0 and not shop_open and not paused:
+				aim_touch = t.index
+				aim_center = t.position
+				aim_vec = Vector2.ZERO
 		else:
 			if t.index == stick_touch:
 				stick_touch = -1
 				stick = Vector2.ZERO
+			if t.index == aim_touch:
+				_release_aim()
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		if d.index == stick_touch:
 			stick = ((d.position - stick_center) / STICK_RADIUS).limit_length(1.0)
+		if d.index == aim_touch:
+			aim_vec = ((d.position - aim_center) / AIM_RADIUS).limit_length(1.0)
 	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if not k.pressed or k.echo:
@@ -496,6 +511,7 @@ func _open_shop(shop: int) -> void:
 	paused = true
 	stick_touch = -1
 	btn_touch = -1
+	_cancel_aim()
 	stick = Vector2.ZERO
 	shop_ui.open(shop)
 
@@ -522,6 +538,7 @@ func _open_pause(tab: int) -> void:
 	paused = true
 	stick_touch = -1
 	btn_touch = -1
+	_cancel_aim()
 	stick = Vector2.ZERO
 	pause.open(tab)
 
@@ -654,6 +671,48 @@ func _take_hit() -> void:
 
 
 # ---- combat ------------------------------------------------------------------
+
+## Let go of the aim stick: fire along the aim if it passed the deadzone, otherwise cancel for free.
+func _release_aim() -> void:
+	var v := aim_vec
+	aim_touch = -1
+	aim_vec = Vector2.ZERO
+	if v.length() < AIM_DEADZONE:
+		return
+	face = v.normalized()
+	if cooldown <= 0.0:
+		attack()
+
+
+func _cancel_aim() -> void:
+	aim_touch = -1
+	aim_vec = Vector2.ZERO
+
+
+## Aim guide from the player: a dotted line for guns, a short arc for melee. Dim while under the deadzone.
+func _draw_aim() -> void:
+	if aim_touch < 0 or aim_vec.length() < 0.02:
+		return
+	var hc := Vector2(hero.x, hero.y * TILT_Y)
+	var v := aim_vec.normalized()
+	var dir := Vector2(v.x, v.y * TILT_Y).normalized()
+	var wd: Dictionary = ITEMS.get_item(held)
+	var kind := "melee"
+	var reach := 56.0
+	if not wd.is_empty():
+		kind = str(wd["kind"])
+		reach = maxf(float(wd.get("range", 0.0)), 40.0)
+	var ok := aim_vec.length() >= AIM_DEADZONE
+	var col := Color(1, 1, 1, 0.9) if ok else Color(1, 1, 1, 0.22)
+	if kind == "gun":
+		var length := 240.0
+		for i in range(1, 13):
+			draw_circle(hc + dir * length * float(i) / 12.0, 2.2, col)
+		draw_circle(hc + dir * length, 5.0, col)
+	else:
+		var a := dir.angle()
+		draw_arc(hc, reach, a - 0.7, a + 0.7, 16, col, 4.0)
+
 
 func attack() -> void:
 	var wd: Dictionary = ITEMS.get_item(held)
@@ -896,6 +955,7 @@ func _draw() -> void:
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	_draw_hero()
+	_draw_aim()
 
 
 func _draw_tile(tx: int, ty: int) -> void:

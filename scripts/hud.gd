@@ -58,7 +58,7 @@ func _slot(key: String, text: String, col: Color, r: float, fs: int) -> Dictiona
 		b.add_theme_stylebox_override(st, empty)
 	b.size = Vector2(r * 2.0, r * 2.0)
 	add_child(b)
-	return {"key": key, "text": text, "col": col, "r": r, "fs": fs, "c": Vector2.ZERO, "btn": b, "dim": false}
+	return {"key": key, "text": text, "col": col, "r": r, "fs": fs, "c": Vector2.ZERO, "btn": b, "show": true}
 
 
 ## Recompute every button position from the viewport. Runs every frame, so nothing depends on resize signals.
@@ -87,7 +87,9 @@ func _refresh() -> void:
 				var d: Dictionary = ITEMS.get_item(str(st["id"]))
 				label = "%s\n%d" % [str(d.get("abbr", "?")), int(st["n"])]
 			_slots[4 + i]["text"] = label
-	_slots[1]["dim"] = game.act_label() == ""
+	# Context button: only shown when something can be done here.
+	_slots[1]["show"] = game.act_label() != ""
+	(_slots[1]["btn"] as Button).visible = bool(_slots[1]["show"])
 
 
 func _process(_delta: float) -> void:
@@ -98,6 +100,8 @@ func _process(_delta: float) -> void:
 ## True when a touch at p lands on one of the buttons (so the stick must ignore it).
 func hit(p: Vector2) -> bool:
 	for s in _slots:
+		if not bool(s["show"]):
+			continue
 		var c: Vector2 = s["c"]
 		if p.distance_to(c) <= float(s["r"]) + 10.0:
 			return true
@@ -124,10 +128,12 @@ func _draw() -> void:
 
 	# Touch buttons: solid discs with a white rim and a label.
 	for sl in _slots:
+		if not bool(sl["show"]):
+			continue
 		var c: Vector2 = sl["c"]
 		var r := float(sl["r"])
 		var col: Color = sl["col"]
-		var a: float = 0.38 if bool(sl["dim"]) else 0.82
+		var a := 0.82
 		draw_circle(c + Vector2(0, 5), r, Color(0, 0, 0, 0.4))
 		draw_circle(c, r, Color(0.09, 0.14, 0.2, a))
 		draw_arc(c, r - 6.0, 0.0, TAU, 40, Color(col.r, col.g, col.b, a), 5.0)
@@ -137,6 +143,17 @@ func _draw() -> void:
 		var y0 := c.y + fs * 0.35 - (lines.size() - 1) * fs * 0.6
 		for li in lines.size():
 			draw_string(font, Vector2(c.x - r, y0 + li * fs * 1.2), lines[li], HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, fs, Color.WHITE)
+
+	# Right aim stick: ring at the touch point, knob where the finger is.
+	if game.aim_touch >= 0:
+		var ac: Vector2 = game.aim_center
+		var av: Vector2 = game.aim_vec
+		var ready: bool = av.length() >= 0.25
+		draw_circle(ac, 90.0, Color(1, 1, 1, 0.08))
+		draw_arc(ac, 90.0, 0.0, TAU, 56, Color(1, 1, 1, 0.3), 3.0)
+		var ring_col := Color(1.0, 0.85, 0.4, 0.9) if ready else Color(1, 1, 1, 0.35)
+		draw_arc(ac, 25.0, 0.0, TAU, 32, ring_col, 4.0)
+		draw_circle(ac + av * 90.0, 26.0, Color(1, 1, 1, 0.45))
 
 	# Status card
 	draw_rect(Rect2(16, 16, 340, 104), Color(0, 0, 0, 0.42))
