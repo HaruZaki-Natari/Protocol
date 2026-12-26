@@ -33,7 +33,7 @@ var _melee_cd := 0.0
 var _inv_t := 0.0
 var _knock := Vector3.ZERO
 var _dust_t := 0.0
-var _sprite: Sprite3D
+var _rig: VoxelHero
 var _world = null
 var _touch = null
 var _anim := 0.0
@@ -53,21 +53,15 @@ func _ready() -> void:
 	col.position.y = 0.5
 	add_child(col)
 
-	_sprite = Sprite3D.new()
-	_sprite.pixel_size = 0.017
-	_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	_sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	_sprite.shaded = false
-	_sprite.position.y = 0.8
-	add_child(_sprite)
+	_rig = VoxelHero.new()
+	add_child(_rig)
 	_world = get_tree().get_first_node_in_group("world")
 	setup(Classes.LIST[0])
 
 
 ## Applies a class from classes.gd and enables control.
 func setup(def: Dictionary) -> void:
-	_sprite.texture = load(def["sprite"]) as Texture2D
+	_rig.setup(str(def["id"]))
 	max_hp_v = def["hp"]
 	hp = max_hp_v
 	_speed_mult = def["speed"]
@@ -95,8 +89,8 @@ func max_hp() -> int:
 
 ## Look from mutations: tint and body size.
 func set_look(tint: Color, body_scale: float) -> void:
-	_sprite.modulate = tint
-	_sprite.pixel_size = 0.017 * body_scale
+	_rig.set_tint(tint)
+	_rig.set_body_scale(body_scale)
 
 
 ## Applies skill-tree changes on top of the class base stats. Called after setup and after each purchase.
@@ -173,9 +167,9 @@ func _physics_process(delta: float) -> void:
 		_toggle_vehicle()
 	if in_vehicle != null:
 		global_position = in_vehicle.global_position
-		_sprite.visible = false
+		_rig.visible = false
 		return
-	_sprite.visible = true
+	_rig.visible = true
 
 	var inp := _input_vec()
 	var mag := clampf(inp.length(), 0.0, 1.0)
@@ -186,7 +180,6 @@ func _physics_process(delta: float) -> void:
 	# Swimming: slower, no dash, the body sits lower in the water.
 	var swimming: bool = _world != null and _world.water_at(global_position)
 	var swim_k := 0.55 if swimming else 1.0
-	_sprite.position.y = 0.55 if swimming else 0.8
 	if Input.is_action_just_pressed("btn_x") and _dash_cd <= 0.0 and not swimming:
 		_dash_t = DASH_TIME
 		_dash_cd = _dash_cd_base
@@ -311,10 +304,7 @@ func _melee() -> void:
 
 func _update_sprite() -> void:
 	var moving := Vector2(velocity.x, velocity.z).length() > 0.5
-	var bob := absf(sin(_anim * 12.0)) * 0.06 if moving else sin(_anim * 2.0) * 0.02
-	# Squash on each step gives a cheap walk animation.
-	var squash := 1.0 + (absf(sin(_anim * 12.0)) * 0.06 if moving else 0.0)
-	_sprite.position.y = 0.8 + bob
-	_sprite.scale = Vector3(1.0 / squash, squash, 1.0)
-	_sprite.flip_h = facing.x < 0.0
-	_sprite.visible = _inv_t <= 0.0 or int(_inv_t * 12.0) % 2 == 0
+	var swimming: bool = _world != null and _world.water_at(global_position)
+	var ratio := clampf(Vector2(velocity.x, velocity.z).length() / BASE_RUN, 0.0, 1.0)
+	_rig.animate(get_physics_process_delta_time(), moving, ratio, swimming, _dash_t > 0.0, facing)
+	_rig.visible = _inv_t <= 0.0 or int(_inv_t * 12.0) % 2 == 0
