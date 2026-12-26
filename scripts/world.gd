@@ -69,11 +69,11 @@ static func _h(x: int, y: int, salt: int) -> float:
 	return float(v % 10000) / 10000.0
 
 
-## Map: 3000 x 4000 world units (1500 x 2000 cells). Outside the map is solid.
-const CELLS_W := 1500
-const CELLS_H := 2000
-const MAP_W := 3000.0
-const MAP_H := 4000.0
+## Map: 9000 x 12000 world units (4500 x 6000 cells), three times the old size on each side. Outside the map is solid.
+const CELLS_W := 4500
+const CELLS_H := 6000
+const MAP_W := 9000.0
+const MAP_H := 12000.0
 const Z_DOWNTOWN := 0
 const Z_RESIDENTIAL := 1
 const Z_INDUSTRIAL := 2
@@ -668,7 +668,7 @@ func _tri(st: SurfaceTool, p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3, n
 		st.add_vertex(pts[i])
 
 
-## Invisible-edge walls around the 3000 x 4000 map so nobody walks off it.
+## Invisible-edge walls around the 9000 x 12000 map so nobody walks off it.
 func _build_bounds() -> void:
 	var body := StaticBody3D.new()
 	add_child(body)

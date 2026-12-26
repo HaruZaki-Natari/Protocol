@@ -3,11 +3,11 @@ extends CanvasLayer
 ## Full city map (MAP button / M). Shows districts, shops, the active job, and the hero.
 ## The map image is built once from the same layout the world uses, so it always matches.
 
-const CELLS_W := 1500
-const CELLS_H := 2000
+const CELLS_W := 4500
+const CELLS_H := 6000
 const BLOCK := 8
-const MAP_W := 3000.0
-const MAP_H := 4000.0
+const MAP_W := 9000.0
+const MAP_H := 12000.0
 const K_ROAD := 0
 const K_SIDEWALK := 1
 const K_PARK := 2
